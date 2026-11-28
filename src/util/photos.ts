@@ -16,19 +16,7 @@ const PREVIEW_QUALITY = 0.7;
 
 /** Shrink a photo file from the camera into the two pictures SitePin stores. */
 export async function preparePhoto(file: Blob): Promise<NewPhoto> {
-  // Let the browser open the file as a picture. This also turns the picture
-  // the right way up, using the orientation the camera recorded.
-  const address = URL.createObjectURL(file);
-  const picture = new Image();
-  try {
-    picture.src = address;
-    await picture.decode();
-  } catch {
-    throw new Error('This photo could not be read.');
-  } finally {
-    URL.revokeObjectURL(address);
-  }
-
+  const picture = await openPicture(file);
   const photo = shrink(picture, picture.naturalWidth, picture.naturalHeight, PHOTO_MAX_SIDE);
   const preview = shrink(photo, photo.width, photo.height, PREVIEW_MAX_SIDE);
   try {
@@ -41,6 +29,42 @@ export async function preparePhoto(file: Blob): Promise<NewPhoto> {
   } finally {
     freeCanvas(photo);
     freeCanvas(preview);
+  }
+}
+
+/**
+ * Make a smaller copy of a stored photo (used for the report, to keep the
+ * PDF small enough to email). The stored photo itself is not changed.
+ */
+export async function shrinkJpeg(
+  jpeg: ArrayBuffer,
+  maxSide: number,
+  quality: number,
+): Promise<{ data: ArrayBuffer; width: number; height: number }> {
+  const picture = await openPicture(new Blob([jpeg], { type: 'image/jpeg' }));
+  const canvas = shrink(picture, picture.naturalWidth, picture.naturalHeight, maxSide);
+  try {
+    return { data: await canvasToJpeg(canvas, quality), width: canvas.width, height: canvas.height };
+  } finally {
+    freeCanvas(canvas);
+  }
+}
+
+/**
+ * Let the browser open image bytes as a picture. This also turns the picture
+ * the right way up, using the orientation the camera recorded.
+ */
+async function openPicture(file: Blob): Promise<HTMLImageElement> {
+  const address = URL.createObjectURL(file);
+  const picture = new Image();
+  try {
+    picture.src = address;
+    await picture.decode();
+    return picture;
+  } catch {
+    throw new Error('This photo could not be read.');
+  } finally {
+    URL.revokeObjectURL(address);
   }
 }
 

@@ -13,8 +13,8 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | 2 | Plan viewer (pinch-zoom, pan) | Done |
 | 3 | Pins and camera | Done |
 | 4 | Pin details (edit, move, delete) | Done |
-| 5 | PDF report | Next |
-| 6 | Backup, restore, storage protection | |
+| 5 | PDF report | Done |
+| 6 | Backup, restore, storage protection | Next |
 | 7 | Field test fixes | |
 
 ## Running it on the laptop
@@ -74,6 +74,8 @@ When a newer version has been published, the app shows a "New version ready — 
 | `src/viewer/planView.ts` | The plan viewer: zoom, pan, redrawing sharply after each gesture, and drawing the pins |
 | `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, tap, double-tap, long-press) |
 | `src/util/photos.ts` | Shrinks each camera photo before it is saved |
+| `src/report/buildReport.ts` | Builds the PDF report: plan pages with pins, then photo pages |
+| `src/util/share.ts` | Opens the iPhone share sheet for a finished file (or downloads it on a laptop) |
 | `src/ui/` | Shared parts: title bar, dialogs, "please wait" overlay |
 | `src/util/` | Small shared helpers |
 | `src/styles.css` | Colours, sizes, layout |
@@ -92,3 +94,4 @@ When a newer version has been published, the app shows a "New version ready — 
 | vite-plugin-pwa (with Workbox) | Generates the offline service worker and the Home Screen manifest |
 | Dexie | Stores projects, plans and photos in the phone's built-in database (IndexedDB) |
 | PDF.js (pdfjs-dist) | Reads and draws the floor plan PDFs (the "legacy" build, which also runs on older iPhones) |
+| pdf-lib | Writes the PDF report. It can place a page of the original drawing straight into the report, so plans stay sharp |

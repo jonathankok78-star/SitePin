@@ -143,6 +143,20 @@ label {
   margin: 0 auto;
 }
 
+/* A bottom bar holding two buttons side by side */
+.bottom-bar-two {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.bottom-bar-two .btn {
+  flex: 1;
+  max-width: 299px;
+  margin: 0;
+  padding: 0 10px;
+}
+
 /* ---------- Text blocks ---------- */
 
 .section-title {

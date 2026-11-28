@@ -1,4 +1,4 @@
-// One project: its list of plans, and importing floor plan PDFs.
+// One project: its list of plans, importing floor plan PDFs, and making the PDF report.
 
 import { el } from '../util/dom';
 import { plural, withoutPdfExtension } from '../util/text';
@@ -7,6 +7,7 @@ import { goBack, navigate } from '../router';
 import { header } from '../ui/header';
 import { askConfirm, askText, chooseAction, openDialog, showMessage } from '../ui/dialogs';
 import { showBusy } from '../ui/feedback';
+import { shareOrDownload, willShare } from '../util/share';
 import { describePdfError, readPlanPages } from '../viewer/pdfRender';
 import type { Plan, Project } from '../db/schema';
 import {
@@ -67,7 +68,12 @@ export function projectDetailScreen(projectId: number): HTMLElement {
             ...plans.map((plan) => planRow(plan, pinCounts.get(plan.id) ?? 0)),
           ),
       ),
-      el('div', { class: 'bottom-bar' }, addPdfButton()),
+      el(
+        'div',
+        { class: 'bottom-bar bottom-bar-two' },
+        addPdfButton(),
+        el('button', { class: 'btn btn-navy', onclick: () => void exportReport() }, 'PDF report'),
+      ),
     );
   }
 
@@ -107,7 +113,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
   }
 
   /**
-   * The "Add floor plan PDF" button. It is really a file chooser dressed up as
+   * The "Add plan PDF" button. It is really a file chooser dressed up as
    * a button: tapping it opens the iPhone's Files app to pick one or more PDFs.
    */
   function addPdfButton(): HTMLElement {
@@ -122,7 +128,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
         if (files.length > 0) void importPdfs(files);
       },
     });
-    return el('label', { class: 'btn btn-wide' }, 'Add floor plan PDF', fileInput);
+    return el('label', { class: 'btn' }, 'Add plan PDF', fileInput);
   }
 
   // ---------------------------------------------------------- importing
@@ -229,6 +235,65 @@ export function projectDetailScreen(projectId: number): HTMLElement {
     });
 
     if (newNames) await renamePlans(newNames);
+  }
+
+  // ------------------------------------------------------------- report
+
+  /** Build the PDF report, then offer to share it. */
+  async function exportReport(): Promise<void> {
+    if ((await countPinsInProject(projectId)) === 0) {
+      await showMessage(
+        'Nothing to report yet',
+        'Open a plan, then press and hold on it to drop a pin. The report shows every pin with its photos.',
+      );
+      return;
+    }
+
+    const busy = showBusy('Building the report…');
+    let file: File;
+    let pageCount: number;
+    try {
+      // The report-making code (and the pdf-lib library it uses) is only
+      // loaded at this point, so it does not slow down opening the app.
+      const { buildReport } = await import('../report/buildReport');
+      const report = await buildReport(projectId, busy.setText);
+      file = new File([report.bytes as BlobPart], report.fileName, { type: 'application/pdf' });
+      pageCount = report.pageCount;
+    } catch (error) {
+      busy.close();
+      await showMessage('Could not build the report', error instanceof Error ? error.message : String(error));
+      return;
+    }
+    busy.close();
+
+    // Sharing is a second step with its own button, because a phone only
+    // opens the share sheet in direct response to a tap.
+    const megabyte = 1024 * 1024;
+    const size =
+      file.size < megabyte
+        ? `${Math.round(file.size / 1024)} KB`
+        : `${(file.size / megabyte).toFixed(1)} MB`;
+    await openDialog<true>((close) => [
+      el('h2', { class: 'dialog-title' }, 'Report ready'),
+      el('p', { class: 'dialog-message' }, `${plural(pageCount, 'page')} · ${size}
+${file.name}`),
+      el(
+        'div',
+        { class: 'dialog-buttons' },
+        el('button', { class: 'btn btn-plain', onclick: () => close(true) }, 'Close'),
+        el(
+          'button',
+          {
+            class: 'btn',
+            onclick: () =>
+              void shareOrDownload(file).catch((error: unknown) =>
+                showMessage('Could not share the report', error instanceof Error ? error.message : String(error)),
+              ),
+          },
+          willShare(file) ? 'Share report' : 'Save report',
+        ),
+      ),
+    ]);
   }
 
   // -------------------------------------------------------------- menus
