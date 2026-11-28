@@ -5,6 +5,9 @@ node_modules/
 dist/
 dev-dist/
 
+# PDF.js data files, copied from node_modules by vite.config.ts on every run
+public/pdfjs/
+
 # Editor / OS clutter
 .vscode/
 .DS_Store

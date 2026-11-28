@@ -9,8 +9,8 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | Stage | What | Status |
 |---|---|---|
 | 0 | App skeleton, offline support, auto-deploy | Done |
-| 1 | Projects and PDF plan import | Next |
-| 2 | Plan viewer (pinch-zoom, pan) | |
+| 1 | Projects and PDF plan import | Done |
+| 2 | Plan viewer (pinch-zoom, pan) | Next |
 | 3 | Pins and camera | |
 | 4 | Pin details (edit, move, delete) | |
 | 5 | PDF report | |
@@ -65,11 +65,17 @@ When a newer version has been published, the app shows a "New version ready — 
 |---|---|
 | `index.html` | The single page the app lives in |
 | `src/main.ts` | Runs when the app opens |
+| `src/router.ts` | Decides which screen to show |
 | `src/pwa.ts` | Offline support and the "Update" bar |
-| `src/screens/` | One file per screen |
+| `src/db/schema.ts` | What is stored on the phone (the five database tables) |
+| `src/db/repo.ts` | Save, load and delete helpers |
+| `src/screens/` | One file per screen (project list, project detail, about) |
+| `src/viewer/pdfRender.ts` | Reads PDFs and makes preview pictures |
+| `src/ui/` | Shared parts: title bar, dialogs, "please wait" overlay |
 | `src/util/` | Small shared helpers |
 | `src/styles.css` | Colours, sizes, layout |
 | `public/icons/` | Home Screen icons |
+| `public/pdfjs/` | PDF engine data files; copied in automatically, not kept in Git |
 | `vite.config.ts` | Build settings, app name and icon list |
 | `package.json` | The list of libraries used |
 | `node_modules/`, `dist/` | Created automatically; safe to delete and never edited by hand |
@@ -81,3 +87,5 @@ When a newer version has been published, the app shows a "New version ready — 
 | Vite | Runs the app on the laptop and builds it for the phone |
 | TypeScript | Checks the code for mistakes before it runs |
 | vite-plugin-pwa (with Workbox) | Generates the offline service worker and the Home Screen manifest |
+| Dexie | Stores projects, plans and photos in the phone's built-in database (IndexedDB) |
+| PDF.js (pdfjs-dist) | Reads and draws the floor plan PDFs (the "legacy" build, which also runs on older iPhones) |

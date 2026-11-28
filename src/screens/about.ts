@@ -1,13 +1,13 @@
-// "App status" screen.
-// Shows whether SitePin is installed and safe to use without signal.
-// (In Stage 0 this is the only screen; later it becomes the About page.)
+// "About" screen: is SitePin installed, safe offline, and is its data protected?
 
 import { el } from '../util/dom';
+import { formatDateTime } from '../util/dates';
+import { header } from '../ui/header';
 import { isInstalled, whenOfflineReady } from '../pwa';
+import { getStorageUsedMb, requestPersistentStorage } from '../util/storage';
 
-/** Build the screen and return it, ready to be placed on the page. */
-export function renderAbout(): HTMLElement {
-  // --- Row 1: opened from the Home Screen? ---
+export function aboutScreen(): HTMLElement {
+  // --- Opened from the Home Screen? ---
   const installed = isInstalled();
   const installedRow = statusRow(
     'Installed on Home Screen',
@@ -15,7 +15,7 @@ export function renderAbout(): HTMLElement {
     installed ? 'good' : 'warn',
   );
 
-  // --- Row 2: app files saved for offline use? (answer arrives a moment later) ---
+  // --- App files saved for offline use? (the answer arrives a moment later) ---
   const offlineRow = statusRow('Ready to work offline', 'Checking…', 'neutral');
   void whenOfflineReady().then((ready) => {
     if (ready) setStatus(offlineRow, 'Yes', 'good');
@@ -23,7 +23,21 @@ export function renderAbout(): HTMLElement {
     else setStatus(offlineRow, 'Not supported in this browser', 'warn');
   });
 
-  // --- Row 3: signal right now (updates live when it changes) ---
+  // --- Has the browser promised not to clear our data? ---
+  const protectedRow = statusRow('Data protected from clean-up', 'Checking…', 'neutral');
+  void requestPersistentStorage().then((granted) => {
+    if (granted === true) setStatus(protectedRow, 'Yes', 'good');
+    else if (granted === false) setStatus(protectedRow, 'Not yet', 'warn');
+    else setStatus(protectedRow, 'Unknown', 'neutral');
+  });
+
+  // --- Space used by projects, plans and photos ---
+  const usedRow = statusRow('Storage used', '…', 'neutral');
+  void getStorageUsedMb().then((mb) => {
+    setStatus(usedRow, mb === null ? 'Unknown' : `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`, 'neutral');
+  });
+
+  // --- Signal right now (updates live when it changes) ---
   const networkRow = statusRow('Network right now', '', 'neutral');
   const updateNetwork = () =>
     setStatus(networkRow, navigator.onLine ? 'Online' : 'Offline', 'neutral');
@@ -31,27 +45,34 @@ export function renderAbout(): HTMLElement {
   window.addEventListener('online', updateNetwork);
   window.addEventListener('offline', updateNetwork);
 
-  // --- Row 4: which build is on this phone ---
-  const versionRow = statusRow('App version', formatBuildTime(__BUILD_TIME__), 'neutral');
+  // --- Which build is on this phone ---
+  const versionRow = statusRow('App version', formatDateTime(Date.parse(__BUILD_TIME__)), 'neutral');
 
   return el(
-    'main',
-    { class: 'screen' },
+    'div',
+    { class: 'page' },
+    header({ title: 'About', backTo: '/' }),
     el(
-      'section',
-      { class: 'card' },
-      el('h2', {}, 'App status'),
-      installedRow,
-      offlineRow,
-      networkRow,
-      versionRow,
-    ),
-    // Only show the install steps when running in a normal Safari tab.
-    !installed && installHelp(),
-    el(
-      'p',
-      { class: 'footnote' },
-      'All data stays on this phone. No accounts, no servers, no tracking.',
+      'main',
+      { class: 'screen' },
+      el(
+        'section',
+        { class: 'card' },
+        el('h2', {}, 'App status'),
+        installedRow,
+        offlineRow,
+        protectedRow,
+        usedRow,
+        networkRow,
+        versionRow,
+      ),
+      // Only show the install steps when running in a normal Safari tab.
+      !installed && installHelp(),
+      el(
+        'p',
+        { class: 'footnote' },
+        'All data stays on this phone. No accounts, no servers, no tracking.',
+      ),
     ),
   );
 }
@@ -91,16 +112,4 @@ function setStatus(row: HTMLElement, value: string, tone: Tone): void {
   if (!valueEl) return;
   valueEl.textContent = value;
   valueEl.className = `status-value tone-${tone}`;
-}
-
-/** e.g. "28 Nov 2026, 14:05" in the phone's own time zone. */
-function formatBuildTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-SG', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
 }
