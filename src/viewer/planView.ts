@@ -27,6 +27,7 @@ import type { Pin, Plan } from '../db/schema';
 import { attachGestures } from './gestures';
 import { freeCanvas } from '../util/canvas';
 import { drawPagePart, type PageDrawing } from './pdfRender';
+import { boundedPosition } from './zoomMath';
 
 /** Furthest zoom in: screen pixels per PDF point. 8 is about 8x printed size. */
 const MAX_ZOOM = 8;
@@ -50,8 +51,12 @@ export interface PlanView {
   showPage(page: PDFPageProxy): void;
   /** Zoom out to show the whole plan. */
   fit(): void;
-  /** Show these pins on the plan. newPinId, if given, makes that pin "pop" into place. */
-  setPins(pins: Pin[], newPinId?: number): void;
+  /**
+   * Show these pins on the plan.
+   * popId: that pin "pops" into place (it was just dropped).
+   * movingId: that pin is highlighted as the one being moved, the others are faded.
+   */
+  setPins(pins: Pin[], options?: { popId?: number; movingId?: number }): void;
   /** Stop everything and free memory. Call when leaving the screen. */
   close(): void;
 }
@@ -62,6 +67,11 @@ export interface PlanViewEvents {
   onLongPress(x: number, y: number): void;
   /** That finger has now lifted. byTouch is false if it was a mouse. */
   onLongPressEnd(byTouch: boolean): void;
+  /**
+   * The plan was tapped. x and y are fractions of the page. Answer true to
+   * use the tap yourself; otherwise a pin under the finger is opened.
+   */
+  onPlanTap(x: number, y: number): boolean;
   /** A pin was tapped. */
   onPinTap(pinId: number): void;
 }
@@ -333,6 +343,11 @@ export function createPlanView(
       }
     },
     onTap(tapX, tapY) {
+      // Offer the tap to the screen first (it uses taps while a pin is being moved).
+      const pageX = (tapX - x) / scale / pageWidth;
+      const pageY = (tapY - y) / scale / pageHeight;
+      if (events.onPlanTap(pageX, pageY)) return true;
+
       const pin = pinAt(tapX, tapY);
       if (pin) events.onPinTap(pin.id);
       return pin !== null;
@@ -557,12 +572,17 @@ export function createPlanView(
     fit() {
       animateZoom(fitScale(), width / 2, height / 2);
     },
-    setPins(pins, newPinId) {
+    setPins(pins, options = {}) {
+      const styleOf = (pin: Pin) => {
+        if (pin.id === options.popId) return 'pin pin-new';
+        if (pin.id === options.movingId) return 'pin pin-moving';
+        return options.movingId === undefined ? 'pin' : 'pin pin-faded';
+      };
       markers = pins.map((pin) => ({
         pin,
         element: el(
           'div',
-          { class: pin.id === newPinId ? 'pin pin-new' : 'pin' },
+          { class: styleOf(pin) },
           el(
             'div',
             { class: 'pin-body' },
@@ -584,13 +604,4 @@ export function createPlanView(
       pinLayer.remove();
     },
   };
-}
-
-/**
- * Where something of length "size" may sit along a screen side of length
- * "room": centred if it fits, otherwise anywhere that leaves no empty gap.
- */
-function boundedPosition(position: number, size: number, room: number): number {
-  if (size <= room) return (room - size) / 2;
-  return Math.min(0, Math.max(room - size, position));
 }

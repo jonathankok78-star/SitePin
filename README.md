@@ -12,8 +12,8 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | 1 | Projects and PDF plan import | Done |
 | 2 | Plan viewer (pinch-zoom, pan) | Done |
 | 3 | Pins and camera | Done |
-| 4 | Pin details (edit, move, delete) | Next |
-| 5 | PDF report | |
+| 4 | Pin details (edit, move, delete) | Done |
+| 5 | PDF report | Next |
 | 6 | Backup, restore, storage protection | |
 | 7 | Field test fixes | |
 
@@ -69,7 +69,7 @@ When a newer version has been published, the app shows a "New version ready — 
 | `src/pwa.ts` | Offline support and the "Update" bar |
 | `src/db/schema.ts` | What is stored on the phone (the five database tables) |
 | `src/db/repo.ts` | Save, load and delete helpers |
-| `src/screens/` | One file per screen (project list, project detail, plan viewer, about), plus the pin sheet |
+| `src/screens/` | One file per screen (project list, project detail, plan viewer, about), plus the pin sheet and the full-size photo viewer |
 | `src/viewer/pdfRender.ts` | Reads PDFs, makes preview pictures, draws parts of a page |
 | `src/viewer/planView.ts` | The plan viewer: zoom, pan, redrawing sharply after each gesture, and drawing the pins |
 | `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, tap, double-tap, long-press) |

@@ -242,6 +242,22 @@ export async function setPinNote(pinId: number, note: string): Promise<void> {
   await db.pins.update(pinId, { note, updatedAt: Date.now() });
 }
 
+/** Move a pin to a new spot on its plan. x and y are fractions of the page (0 to 1). */
+export async function movePin(pinId: number, x: number, y: number): Promise<void> {
+  await db.pins.update(pinId, { x, y, updatedAt: Date.now() });
+}
+
+/** Delete a pin and its photos. Its number is not given to another pin. */
+export async function deletePin(pinId: number): Promise<void> {
+  await db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
+    const pin = await db.pins.get(pinId);
+    if (!pin) return;
+    await db.photos.where('pinId').equals(pinId).delete();
+    await db.pins.delete(pinId);
+    await db.projects.update(pin.projectId, { updatedAt: Date.now() });
+  });
+}
+
 // ------------------------------------------------------------------ Photos
 
 /**
@@ -265,17 +281,28 @@ export interface NewPhoto {
 export function addPhoto(pin: Pin, photo: NewPhoto): Promise<Photo> {
   return db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
     const now = Date.now();
-    const photosSoFar = await db.photos.where('pinId').equals(pin.id).count();
     const row = {
       ...photo,
       projectId: pin.projectId,
       pinId: pin.id,
       takenAt: now,
-      sortOrder: photosSoFar,
+      sortOrder: 0,
     };
     const id = await db.photos.add(row);
+    // Photos are shown in "sortOrder". Using the photo's own id (which only
+    // ever counts upwards) puts each new photo after all earlier ones.
+    await db.photos.update(id, { sortOrder: id });
     await db.pins.update(pin.id, { updatedAt: now });
     await db.projects.update(pin.projectId, { updatedAt: now });
-    return { ...row, id };
+    return { ...row, id, sortOrder: id };
+  });
+}
+
+export async function deletePhoto(photo: Photo): Promise<void> {
+  await db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
+    const now = Date.now();
+    await db.photos.delete(photo.id);
+    await db.pins.update(photo.pinId, { updatedAt: now });
+    await db.projects.update(photo.projectId, { updatedAt: now });
   });
 }

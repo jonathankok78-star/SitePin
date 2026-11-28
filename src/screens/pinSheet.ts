@@ -1,5 +1,6 @@
 // The pin sheet: the panel that slides up from the bottom for one pin.
-// It shows the pin's photos, a big "Take photo" button and a note box.
+// It shows the pin's photos, a big "Take photo" button and a note box, and
+// (for a pin that already exists) a "More" menu to move or delete the pin.
 //
 // About the camera: a web app cannot switch the camera on by itself. It can
 // only offer a special "file chooser" that the phone answers with its camera
@@ -8,12 +9,14 @@
 // again - it changes to "Take another photo".
 
 import { el } from '../util/dom';
+import { plural } from '../util/text';
 import { formatDateTime } from '../util/dates';
 import { jpegUrl } from '../util/objectUrls';
 import { preparePhoto } from '../util/photos';
-import { openDialog, showMessage } from '../ui/dialogs';
+import { askConfirm, chooseAction, openDialog, showMessage } from '../ui/dialogs';
 import type { Photo, Pin } from '../db/schema';
-import { addPhoto, listPhotos, setPinNote, undoNewPin } from '../db/repo';
+import { addPhoto, deletePhoto, deletePin, listPhotos, setPinNote, undoNewPin } from '../db/repo';
+import { openPhotoViewer } from './photoViewer';
 
 export interface PinSheet {
   /**
@@ -22,8 +25,11 @@ export interface PinSheet {
    * phone says no, nothing happens and the button is there to tap instead.
    */
   openCamera(): void;
-  /** Finishes when the sheet has closed and everything has been saved. */
-  closed: Promise<void>;
+  /**
+   * Finishes when the sheet has closed and everything has been saved.
+   * The answer is 'move' if the user chose "Move pin", otherwise 'closed'.
+   */
+  closed: Promise<'move' | 'closed'>;
 }
 
 export function openPinSheet(options: {
@@ -36,7 +42,9 @@ export function openPinSheet(options: {
   /** True for a pin that was just dropped: it can still be cancelled. */
   isNew: boolean;
 }): PinSheet {
-  let photoCount = 0;
+  // The pin's photos, in order, and the preview button shown for each.
+  let photos: Photo[] = [];
+  const previews = new Map<number, HTMLElement>();
   // Photos are saved one after another; this keeps track of the queue so the
   // sheet can wait for the last one before it finishes closing.
   let saving: Promise<void> = Promise.resolve();
@@ -53,14 +61,26 @@ export function openPinSheet(options: {
     type: 'file',
     accept: 'image/*',
     capture: 'environment', // rear camera
-    onchange: () => {
-      const file = cameraInput.files?.[0];
-      cameraInput.value = ''; // ready for the next photo
-      if (file) saving = saving.then(() => savePhoto(file));
-    },
+    onchange: () => savePhotos(cameraInput),
   });
   const cameraLabelText = el('span', {}, 'Take photo');
   const cameraButton = el('label', { class: 'btn btn-wide btn-camera' }, cameraLabelText, cameraInput);
+
+  // The same kind of chooser without "capture" opens the photo library
+  // instead, for photos that were taken with the iPhone's own Camera app.
+  const libraryInput = el('input', {
+    class: 'visually-hidden',
+    type: 'file',
+    accept: 'image/*',
+    multiple: true,
+    onchange: () => savePhotos(libraryInput),
+  });
+  const libraryButton = el(
+    'label',
+    { class: 'btn btn-wide btn-plain btn-library' },
+    'Choose from photo library',
+    libraryInput,
+  );
 
   const noteInput = el('input', {
     class: 'text-input',
@@ -75,23 +95,64 @@ export function openPinSheet(options: {
 
   // ---- Photos -------------------------------------------------------------
 
+  /** Set the camera button's wording to match how many photos there are. */
+  function updateCameraLabel(): void {
+    cameraLabelText.textContent = photos.length > 0 ? 'Take another photo' : 'Take photo';
+  }
+
+  /** Add a photo's preview to the strip. Tapping it opens the photo full size. */
   function showPhoto(photo: Photo): void {
+    photos.push(photo);
+    const preview = el(
+      'button',
+      {
+        class: 'photo-thumb',
+        type: 'button',
+        'aria-label': 'View photo',
+        onclick: () => void viewPhoto(photo),
+      },
+      el('img', { src: jpegUrl(photo.thumb), alt: '' }),
+    );
+    previews.set(photo.id, preview);
     noPhotosYet.remove();
-    photoStrip.append(el('img', { class: 'photo-thumb', src: jpegUrl(photo.thumb), alt: '' }));
+    photoStrip.append(preview);
     photoStrip.scrollLeft = photoStrip.scrollWidth; // keep the newest in view
-    photoCount++;
-    cameraLabelText.textContent = 'Take another photo';
+    updateCameraLabel();
     cancelButton?.remove(); // a pin with a photo is no longer "just dropped by mistake"
+  }
+
+  /** Open a photo full size. Photos deleted in the viewer disappear from the strip too. */
+  async function viewPhoto(photo: Photo): Promise<void> {
+    await openPhotoViewer({
+      title: title.textContent ?? '',
+      photos,
+      startAt: photos.indexOf(photo),
+      async onDelete(deleted) {
+        await deletePhoto(deleted);
+        photos = photos.filter((candidate) => candidate.id !== deleted.id);
+        previews.get(deleted.id)?.remove();
+        previews.delete(deleted.id);
+        if (photos.length === 0) photoStrip.append(noPhotosYet);
+        updateCameraLabel();
+      },
+    });
+  }
+
+  /** Queue up the photo(s) just chosen in a file chooser for saving. */
+  function savePhotos(input: HTMLInputElement): void {
+    const files = Array.from(input.files ?? []);
+    input.value = ''; // ready for the next time
+    for (const file of files) saving = saving.then(() => savePhoto(file));
   }
 
   async function savePhoto(file: File): Promise<void> {
     cameraLabelText.textContent = 'Saving photo…';
     cameraButton.classList.add('btn-busy');
+    libraryButton.classList.add('btn-busy');
     try {
       const pin = await options.pin;
       showPhoto(await addPhoto(pin, await preparePhoto(file)));
     } catch (error) {
-      cameraLabelText.textContent = photoCount > 0 ? 'Take another photo' : 'Take photo';
       const outOfSpace = error instanceof Error && error.name === 'QuotaExceededError';
       void showMessage(
         'Could not save the photo',
@@ -102,25 +163,57 @@ export function openPinSheet(options: {
             : String(error),
       );
     } finally {
+      updateCameraLabel();
       cameraButton.classList.remove('btn-busy');
+      libraryButton.classList.remove('btn-busy');
     }
   }
 
   // Fill in the pin's number, time, note and existing photos once it is known.
-  void options.pin.then(async (pin) => {
-    title.textContent = `Pin ${pin.number}`;
-    details.textContent = `${options.planName} · ${formatDateTime(pin.createdAt)}`;
-    if (pin.note) noteInput.value = pin.note;
-    for (const photo of await listPhotos(pin.id)) showPhoto(photo);
-  }).catch(() => {
-    // If the pin could not be saved, the screen reports it when the sheet closes.
-  });
+  void options.pin
+    .then(async (pin) => {
+      title.textContent = `Pin ${pin.number}`;
+      details.textContent = `${options.planName} · ${formatDateTime(pin.createdAt)}`;
+      if (pin.note) noteInput.value = pin.note;
+      for (const photo of await listPhotos(pin.id)) showPhoto(photo);
+    })
+    .catch(() => {
+      // If the pin could not be saved, the screen reports it when the sheet closes.
+    });
 
   // ---- Opening and closing ------------------------------------------------
 
+  type Outcome = 'done' | 'cancel' | 'move' | 'deleted';
   let cancelButton: HTMLButtonElement | null = null;
 
-  const closed = openDialog<'done' | 'cancel'>((close) => {
+  /** The "More" menu: move or delete the pin. */
+  async function moreMenu(close: (outcome: Outcome) => void): Promise<void> {
+    const pin = await options.pin;
+    const choice = await chooseAction(`Pin ${pin.number}`, [
+      { label: 'Move pin', value: 'move' as const },
+      { label: 'Delete pin', value: 'delete' as const, danger: true },
+    ]);
+
+    if (choice === 'move') close('move');
+
+    if (choice === 'delete') {
+      const confirmed = await askConfirm({
+        title: `Delete pin ${pin.number}?`,
+        message:
+          photos.length > 0
+            ? `Its ${plural(photos.length, 'photo')} will be deleted too. This cannot be undone.`
+            : 'This cannot be undone.',
+        okLabel: 'Delete',
+        danger: true,
+      });
+      if (!confirmed) return;
+      await saving; // do not delete while a photo is still being saved
+      await deletePin(pin.id);
+      close('deleted');
+    }
+  }
+
+  const closed = openDialog<Outcome>((close) => {
     if (options.isNew) {
       cancelButton = el(
         'button',
@@ -138,10 +231,19 @@ export function openPinSheet(options: {
             close('done');
           },
         },
-        title,
+        el(
+          'div',
+          { class: 'sheet-heading' },
+          title,
+          // Moving and deleting are for pins that already exist; a pin that
+          // was only just dropped has "Cancel pin" instead.
+          !options.isNew &&
+            el('button', { class: 'btn btn-plain btn-small', type: 'button', onclick: () => void moreMenu(close) }, 'More'),
+        ),
         details,
         photoStrip,
         cameraButton,
+        libraryButton,
         noteInput,
         el(
           'div',
@@ -151,8 +253,10 @@ export function openPinSheet(options: {
         ),
       ),
     ];
-  }, 'sheet pin-sheet').then(async (result) => {
+  }, 'sheet pin-sheet').then(async (outcome): Promise<'move' | 'closed'> => {
     await saving; // let a photo that is still being saved finish first
+    if (outcome === 'deleted') return 'closed';
+
     const pin = await options.pin;
     const note = noteInput.value.trim();
 
@@ -160,9 +264,13 @@ export function openPinSheet(options: {
     // sheet was dismissed (tap outside) with no photo and no note - most
     // likely a long-press that was not meant.
     const unwanted =
-      options.isNew && photoCount === 0 && (result === 'cancel' || (result === null && note === ''));
+      options.isNew &&
+      photos.length === 0 &&
+      (outcome === 'cancel' || (outcome === null && note === ''));
     if (unwanted) await undoNewPin(pin.id);
     else if (note !== pin.note) await setPinNote(pin.id, note);
+
+    return outcome === 'move' ? 'move' : 'closed';
   });
 
   return {
