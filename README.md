@@ -1,0 +1,83 @@
+# SitePin
+
+A personal site-inspection app for iPhone. Pin photos to their location on a PDF floor plan, then export a PDF report.
+
+Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE.md](CLAUDE.md) for the full brief.
+
+## Build status
+
+| Stage | What | Status |
+|---|---|---|
+| 0 | App skeleton, offline support, auto-deploy | Done |
+| 1 | Projects and PDF plan import | Next |
+| 2 | Plan viewer (pinch-zoom, pan) | |
+| 3 | Pins and camera | |
+| 4 | Pin details (edit, move, delete) | |
+| 5 | PDF report | |
+| 6 | Backup, restore, storage protection | |
+| 7 | Field test fixes | |
+
+## Running it on the laptop
+
+Open a terminal in this folder (in File Explorer: right-click the folder → "Open in Terminal").
+
+**First time only** — download the libraries the app is built with:
+
+```powershell
+npm install
+```
+
+**Start the app for testing:**
+
+```powershell
+npm run dev
+```
+
+Then open the address it prints (normally http://localhost:5173) in a browser. The page refreshes by itself whenever a file is saved. Press `Ctrl + C` in the terminal to stop.
+
+Note: offline mode is switched off in this test mode. To test the real, offline-capable build:
+
+```powershell
+npm run build
+```
+
+```powershell
+npm run preview
+```
+
+## Publishing to the phone
+
+The app is hosted on GitHub Pages. Publishing is automatic: whenever the code is pushed to the `main` branch on GitHub, the workflow in [.github/workflows/deploy.yml](.github/workflows/deploy.yml) builds the app and publishes it (about one minute).
+
+On the iPhone:
+
+1. Open the GitHub Pages address in **Safari**.
+2. Tap the Share button, then **Add to Home Screen**.
+3. Open SitePin from the Home Screen icon. From then on it works with no signal.
+
+When a newer version has been published, the app shows a "New version ready — Update" bar the next time it is opened with signal.
+
+**Important:** the app's data is tied to the Home Screen icon. Deleting the icon deletes all projects and photos on the phone. Export a backup first (available from Stage 6).
+
+## What the files are
+
+| File / folder | Purpose |
+|---|---|
+| `index.html` | The single page the app lives in |
+| `src/main.ts` | Runs when the app opens |
+| `src/pwa.ts` | Offline support and the "Update" bar |
+| `src/screens/` | One file per screen |
+| `src/util/` | Small shared helpers |
+| `src/styles.css` | Colours, sizes, layout |
+| `public/icons/` | Home Screen icons |
+| `vite.config.ts` | Build settings, app name and icon list |
+| `package.json` | The list of libraries used |
+| `node_modules/`, `dist/` | Created automatically; safe to delete and never edited by hand |
+
+## Libraries
+
+| Library | Why |
+|---|---|
+| Vite | Runs the app on the laptop and builds it for the phone |
+| TypeScript | Checks the code for mistakes before it runs |
+| vite-plugin-pwa (with Workbox) | Generates the offline service worker and the Home Screen manifest |

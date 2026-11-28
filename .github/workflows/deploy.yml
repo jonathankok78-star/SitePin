@@ -1,0 +1,62 @@
+# Automatic deploy: every time code is pushed to the "main" branch on GitHub,
+# this builds SitePin and publishes it to GitHub Pages. Nothing to run by hand.
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  # Also allows a manual run from the "Actions" tab on GitHub.
+  workflow_dispatch:
+
+# The minimum permissions GitHub needs to publish a Pages site.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# If two pushes arrive close together, only publish the newest one.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Look up the site address
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Install libraries
+        run: npm ci
+
+      # base_path is "/<repository name>", e.g. /SitePin. Passing it to Vite makes
+      # every link inside the app point to the right place on GitHub Pages.
+      - name: Build the app
+        run: npm run build -- --base="${{ steps.pages.outputs.base_path }}/"
+
+      - name: Upload the built app
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

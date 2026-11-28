@@ -1,0 +1,15 @@
+# Downloaded libraries (re-created by "npm install")
+node_modules/
+
+# Build output (re-created by "npm run build")
+dist/
+dev-dist/
+
+# Editor / OS clutter
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Personal Claude settings
+.claude/settings.local.json

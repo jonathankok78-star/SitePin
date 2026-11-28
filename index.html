@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- viewport-fit=cover lets the app draw behind the iPhone notch / home bar;
+         the CSS then adds padding using the "safe area" values. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>SitePin</title>
+    <meta name="description" content="Pin site inspection photos to PDF floor plans. Works offline; all data stays on this phone." />
+
+    <!-- These tags make the app behave like a real app when added to the iPhone Home Screen -->
+    <meta name="theme-color" content="#16324F" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="SitePin" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+    <link rel="icon" type="image/png" href="/icons/favicon.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  </head>
+  <body>
+    <!-- The whole app is drawn inside this box by src/main.ts -->
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

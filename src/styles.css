@@ -1,0 +1,179 @@
+/* SitePin styles. Mobile-first: written for an iPhone screen. */
+
+:root {
+  /* Colours (high contrast, readable outdoors) */
+  --navy: #16324f;
+  --orange: #f4731c;
+  --bg: #f2f4f7;
+  --card: #ffffff;
+  --text: #17212b;
+  --muted: #5b6875;
+  --line: #dde2e8;
+  --good: #1a7f43;
+  --warn: #b45309;
+
+  /* Space reserved by iOS for the notch, rounded corners and home bar */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  /* Stop iOS enlarging text by itself when the phone is rotated */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 17px; /* iOS standard body size */
+  line-height: 1.4;
+  /* No grey flash when tapping, no rubber-band bounce of the whole page */
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* ---------- Title bar ---------- */
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--navy);
+  color: #fff;
+  /* Extra top padding so the title sits below the notch / status bar */
+  padding: calc(var(--safe-top) + 10px) calc(var(--safe-right) + 16px) 10px
+    calc(var(--safe-left) + 16px);
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+/* ---------- Screen layout ---------- */
+
+.screen {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px calc(var(--safe-right) + 16px) calc(var(--safe-bottom) + 24px)
+    calc(var(--safe-left) + 16px);
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px 16px 8px;
+  margin-bottom: 16px;
+}
+
+.card h2 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.footnote {
+  margin: 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* ---------- Status list ---------- */
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.card h2 + .status-row {
+  border-top: none;
+}
+
+.status-value {
+  font-weight: 600;
+  text-align: right;
+}
+
+.tone-good {
+  color: var(--good);
+}
+.tone-warn {
+  color: var(--warn);
+}
+.tone-neutral {
+  color: var(--text);
+}
+
+/* ---------- Numbered instructions ---------- */
+
+.steps {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+}
+
+.steps li {
+  padding: 4px 0;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  /* 44px is Apple's minimum comfortable size for a finger */
+  min-height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 10px;
+  background: var(--orange);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
+
+.btn:active {
+  filter: brightness(0.9);
+}
+
+.btn-small {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+/* ---------- "New version ready" bar ---------- */
+
+.update-banner {
+  position: fixed;
+  left: calc(var(--safe-left) + 12px);
+  right: calc(var(--safe-right) + 12px);
+  bottom: calc(var(--safe-bottom) + 12px);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 14px;
+  background: var(--navy);
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}

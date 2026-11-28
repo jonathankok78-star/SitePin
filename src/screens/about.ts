@@ -1,0 +1,106 @@
+// "App status" screen.
+// Shows whether SitePin is installed and safe to use without signal.
+// (In Stage 0 this is the only screen; later it becomes the About page.)
+
+import { el } from '../util/dom';
+import { isInstalled, whenOfflineReady } from '../pwa';
+
+/** Build the screen and return it, ready to be placed on the page. */
+export function renderAbout(): HTMLElement {
+  // --- Row 1: opened from the Home Screen? ---
+  const installed = isInstalled();
+  const installedRow = statusRow(
+    'Installed on Home Screen',
+    installed ? 'Yes' : 'No',
+    installed ? 'good' : 'warn',
+  );
+
+  // --- Row 2: app files saved for offline use? (answer arrives a moment later) ---
+  const offlineRow = statusRow('Ready to work offline', 'Checking…', 'neutral');
+  void whenOfflineReady().then((ready) => {
+    if (ready) setStatus(offlineRow, 'Yes', 'good');
+    else if (import.meta.env.DEV) setStatus(offlineRow, 'Off (laptop test mode)', 'neutral');
+    else setStatus(offlineRow, 'Not supported in this browser', 'warn');
+  });
+
+  // --- Row 3: signal right now (updates live when it changes) ---
+  const networkRow = statusRow('Network right now', '', 'neutral');
+  const updateNetwork = () =>
+    setStatus(networkRow, navigator.onLine ? 'Online' : 'Offline', 'neutral');
+  updateNetwork();
+  window.addEventListener('online', updateNetwork);
+  window.addEventListener('offline', updateNetwork);
+
+  // --- Row 4: which build is on this phone ---
+  const versionRow = statusRow('App version', formatBuildTime(__BUILD_TIME__), 'neutral');
+
+  return el(
+    'main',
+    { class: 'screen' },
+    el(
+      'section',
+      { class: 'card' },
+      el('h2', {}, 'App status'),
+      installedRow,
+      offlineRow,
+      networkRow,
+      versionRow,
+    ),
+    // Only show the install steps when running in a normal Safari tab.
+    !installed && installHelp(),
+    el(
+      'p',
+      { class: 'footnote' },
+      'All data stays on this phone. No accounts, no servers, no tracking.',
+    ),
+  );
+}
+
+/** Step-by-step "Add to Home Screen" instructions. */
+function installHelp(): HTMLElement {
+  return el(
+    'section',
+    { class: 'card' },
+    el('h2', {}, 'Install on your iPhone'),
+    el(
+      'ol',
+      { class: 'steps' },
+      el('li', {}, 'Open this page in Safari.'),
+      el('li', {}, 'Tap the Share button (the square with an arrow pointing up).'),
+      el('li', {}, 'Scroll down and tap "Add to Home Screen", then "Add".'),
+      el('li', {}, 'Close Safari and open SitePin from its new Home Screen icon.'),
+    ),
+  );
+}
+
+type Tone = 'good' | 'warn' | 'neutral';
+
+/** One line of the status list: a label on the left, a coloured value on the right. */
+function statusRow(label: string, value: string, tone: Tone): HTMLElement {
+  return el(
+    'div',
+    { class: 'status-row' },
+    el('span', { class: 'status-label' }, label),
+    el('span', { class: `status-value tone-${tone}` }, value),
+  );
+}
+
+/** Change the value shown on an existing status line. */
+function setStatus(row: HTMLElement, value: string, tone: Tone): void {
+  const valueEl = row.querySelector('.status-value');
+  if (!valueEl) return;
+  valueEl.textContent = value;
+  valueEl.className = `status-value tone-${tone}`;
+}
+
+/** e.g. "28 Nov 2026, 14:05" in the phone's own time zone. */
+function formatBuildTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-SG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
