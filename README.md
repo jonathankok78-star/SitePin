@@ -15,7 +15,7 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | 4 | Pin details (edit, move, delete) | Done |
 | 5 | PDF report | Done |
 | 6 | Backup, restore, storage protection | Done |
-| 7 | Field test fixes | Next |
+| 7 | Field test fixes | In progress |
 
 ## Running it on the laptop
 
@@ -68,6 +68,10 @@ Everything is stored only on the phone, so a backup is the only copy anywhere el
 - The project screen shows when the last backup was made, and whether anything has changed since.
 - A backup is an ordinary zip file. Opened on a computer, its `photos` folder holds every photo named by pin number, and its `plans` folder holds the original PDFs.
 
+## Reporting a problem
+
+If something goes wrong on the phone, open **About**. "Problems recorded" shows whether the app noted any errors. Tap **Show problem log**, then **Copy**, and paste the text into your message. The log stays on the phone; it is never sent anywhere by the app.
+
 ## Privacy
 
 No accounts, no servers, no analytics, no tracking. The built app also carries a "privacy lock" (a Content Security Policy, set in [vite.config.ts](vite.config.ts)): the browser refuses to let the app load anything from, or send anything to, any address other than its own. The app's own address is used only to fetch updates of the app itself.
@@ -90,6 +94,7 @@ No accounts, no servers, no analytics, no tracking. The built app also carries a
 | `src/report/buildReport.ts` | Builds the PDF report: plan pages with pins, then photo pages |
 | `src/backup/backup.ts` | Packs a project into a backup zip file, and restores one |
 | `src/util/share.ts` | Opens the iPhone share sheet for a finished file (or downloads it on a laptop) |
+| `src/util/errorLog.ts` | Keeps a short list of things that went wrong, shown on the About screen |
 | `src/ui/` | Shared parts: title bar, dialogs, "please wait" overlay |
 | `src/util/` | Small shared helpers |
 | `src/styles.css` | Colours, sizes, layout |

@@ -5,6 +5,9 @@ import { formatDateTime } from '../util/dates';
 import { header } from '../ui/header';
 import { isInstalled, whenOfflineReady } from '../pwa';
 import { getStorageUsedMb, requestPersistentStorage } from '../util/storage';
+import { clearProblems, listProblems, problemsAsText } from '../util/errorLog';
+import { openDialog } from '../ui/dialogs';
+import { showToast } from '../ui/feedback';
 
 export function aboutScreen(): HTMLElement {
   // --- Opened from the Home Screen? ---
@@ -45,6 +48,29 @@ export function aboutScreen(): HTMLElement {
   window.addEventListener('online', updateNetwork);
   window.addEventListener('offline', updateNetwork);
 
+  // --- Has anything gone wrong lately? (see util/errorLog.ts) ---
+  const problemCount = listProblems().length;
+  const problemsRow = statusRow(
+    'Problems recorded',
+    problemCount === 0 ? 'None' : String(problemCount),
+    problemCount === 0 ? 'good' : 'warn',
+  );
+  const problemsButton = el(
+    'button',
+    {
+      class: 'btn btn-plain btn-small card-button',
+      hidden: problemCount === 0,
+      onclick: async () => {
+        await showProblemLog();
+        // The log may have been cleared: bring the line up to date.
+        const left = listProblems().length;
+        setStatus(problemsRow, left === 0 ? 'None' : String(left), left === 0 ? 'good' : 'warn');
+        problemsButton.hidden = left === 0;
+      },
+    },
+    'Show problem log',
+  );
+
   // --- Which build is on this phone ---
   const versionRow = statusRow('App version', formatDateTime(Date.parse(__BUILD_TIME__)), 'neutral');
 
@@ -65,6 +91,8 @@ export function aboutScreen(): HTMLElement {
         usedRow,
         networkRow,
         versionRow,
+        problemsRow,
+        problemsButton,
       ),
       // Only show the install steps when running in a normal Safari tab.
       !installed && installHelp(),
@@ -122,6 +150,56 @@ function installHelp(): HTMLElement {
       el('li', {}, 'Close Safari and open SitePin from its new Home Screen icon.'),
     ),
   );
+}
+
+/**
+ * Show the problem log, with buttons to copy it (to paste into a message)
+ * and to clear it.
+ */
+async function showProblemLog(): Promise<void> {
+  const text = problemsAsText();
+  await openDialog<true>((close) => {
+    const box = el('textarea', { class: 'problem-log', readonly: true, rows: 12 });
+    box.value = text;
+
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // Older way of copying, for browsers that refuse the modern one.
+        box.select();
+        document.execCommand('copy');
+      }
+      showToast('Copied');
+    };
+
+    return [
+      el('h2', { class: 'dialog-title' }, 'Problem log'),
+      el(
+        'p',
+        { class: 'dialog-message' },
+        'Technical notes on anything that went wrong. To report a problem, tap Copy and paste this into your message.',
+      ),
+      box,
+      el(
+        'div',
+        { class: 'dialog-buttons' },
+        el(
+          'button',
+          {
+            class: 'btn btn-plain',
+            onclick: () => {
+              clearProblems();
+              close(true);
+            },
+          },
+          'Clear',
+        ),
+        el('button', { class: 'btn btn-plain', onclick: () => close(true) }, 'Close'),
+        el('button', { class: 'btn', onclick: () => void copy() }, 'Copy'),
+      ),
+    ];
+  });
 }
 
 type Tone = 'good' | 'warn' | 'neutral';

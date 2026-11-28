@@ -9,7 +9,8 @@ import { header } from '../ui/header';
 import { showMessage } from '../ui/dialogs';
 import type { Pin } from '../db/schema';
 import { addPin, getPlan, getPlanPdf, listPins, movePin } from '../db/repo';
-import { closePdf, describePdfError, openPdf } from '../viewer/pdfRender';
+import { describeError } from '../util/errors';
+import { closePdf, openPdf } from '../viewer/pdfRender';
 import { createPlanView, type PlanView } from '../viewer/planView';
 import { openPinSheet } from './pinSheet';
 
@@ -82,7 +83,7 @@ export function planViewerScreen(projectId: number, planId: number): HTMLElement
         if (tryCamera) sheet.openCamera();
         outcome = await sheet.closed;
       } catch (error) {
-        void showMessage('Could not save the pin', error instanceof Error ? error.message : String(error));
+        void showMessage('Could not save the pin', describeError(error));
       } finally {
         sheetIsOpen = false;
         await refreshPins(); // the pin may have gained photos, or been cancelled or deleted
@@ -186,7 +187,7 @@ export function planViewerScreen(projectId: number, planId: number): HTMLElement
       pdf = opened;
       planView.showPage(await opened.getPage(plan.pageIndex + 1));
     } catch (error) {
-      if (!hasLeft) void showMessage('Could not open this plan', describePdfError(error));
+      if (!hasLeft) void showMessage('Could not open this plan', describeError(error));
     }
   }
 

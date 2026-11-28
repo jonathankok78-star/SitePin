@@ -12,6 +12,7 @@ import { el } from '../util/dom';
 import { plural } from '../util/text';
 import { formatDateTime } from '../util/dates';
 import { jpegUrl } from '../util/objectUrls';
+import { describeError } from '../util/errors';
 import { preparePhoto } from '../util/photos';
 import { askConfirm, chooseAction, openDialog, showMessage } from '../ui/dialogs';
 import type { Photo, Pin } from '../db/schema';
@@ -153,15 +154,7 @@ export function openPinSheet(options: {
       const pin = await options.pin;
       showPhoto(await addPhoto(pin, await preparePhoto(file)));
     } catch (error) {
-      const outOfSpace = error instanceof Error && error.name === 'QuotaExceededError';
-      void showMessage(
-        'Could not save the photo',
-        outOfSpace
-          ? 'The phone is out of storage space for SitePin.'
-          : error instanceof Error
-            ? error.message
-            : String(error),
-      );
+      void showMessage('Could not save the photo', describeError(error));
     } finally {
       updateCameraLabel();
       cameraButton.classList.remove('btn-busy');

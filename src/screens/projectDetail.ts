@@ -12,7 +12,7 @@ import { fileSize, offerFile } from '../ui/shareDialog';
 import { formatDateTime } from '../util/dates';
 import { describeError } from '../util/errors';
 import { shareOrDownload, willShare } from '../util/share';
-import { describePdfError, readPlanPages } from '../viewer/pdfRender';
+import { readPlanPages } from '../viewer/pdfRender';
 import type { Plan, Project } from '../db/schema';
 import {
   addPlanFile,
@@ -192,7 +192,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
           newPlanIds.push(...planIds);
         } catch (error) {
           // One bad file should not stop the others from importing.
-          problems.push(`${file.name}: ${describePdfError(error)}`);
+          problems.push(`${file.name}: ${describeError(error)}`);
         }
       }
     } finally {

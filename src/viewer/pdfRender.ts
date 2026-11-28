@@ -25,12 +25,16 @@ const PDFJS_ASSETS = `${import.meta.env.BASE_URL}pdfjs/`;
 /** Longest side of a plan's preview picture, in pixels. */
 const THUMB_SIZE = 480;
 
-/** Open a PDF from its raw bytes. Call closePdf() on it when finished. */
+/**
+ * Open a PDF from its raw bytes. Call closePdf() on it when finished.
+ *
+ * PDF.js takes the bytes over: after this call "data" is empty and must not
+ * be used again. That avoids holding a big drawing in memory twice. A caller
+ * that still needs the bytes passes a copy: openPdf(data.slice(0)).
+ */
 export function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
   return getDocument({
-    // PDF.js takes ownership of the bytes it is given, so hand it a copy
-    // and keep the original for saving in the database.
-    data: new Uint8Array(data.slice(0)),
+    data: new Uint8Array(data),
     cMapUrl: `${PDFJS_ASSETS}cmaps/`,
     standardFontDataUrl: `${PDFJS_ASSETS}standard_fonts/`,
     wasmUrl: `${PDFJS_ASSETS}wasm/`,
@@ -60,7 +64,8 @@ export async function readPlanPages(
   data: ArrayBuffer,
   onProgress?: (pagesDone: number, pageCount: number) => void,
 ): Promise<PlanPageInfo[]> {
-  const pdf = await openPdf(data);
+  // A copy, because the caller goes on to save the original in the database.
+  const pdf = await openPdf(data.slice(0));
   try {
     const pages: PlanPageInfo[] = [];
 
@@ -144,19 +149,4 @@ export function drawPagePart(
   );
 
   return { canvas, done, cancel: () => task.cancel() };
-}
-
-/** Turn a PDF.js error into a sentence a person can act on. */
-export function describePdfError(error: unknown): string {
-  const name = error instanceof Error ? error.name : '';
-  if (name === 'PasswordException') {
-    return 'This PDF is password-protected. Remove the password, then import it again.';
-  }
-  if (name === 'InvalidPDFException') {
-    return 'This file is not a valid PDF, or it is damaged.';
-  }
-  if (name === 'QuotaExceededError') {
-    return 'The phone is out of storage space for SitePin.';
-  }
-  return error instanceof Error ? error.message : String(error);
 }

@@ -682,6 +682,26 @@ label {
   margin: 8px 0 10px;
 }
 
+/* A small button at the bottom of a card */
+.card-button {
+  margin: 4px 0 8px;
+}
+
+/* The problem log: small fixed-width text in a box that scrolls */
+.problem-log {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  resize: none;
+}
+
 .card {
   background: var(--card);
   border: 1px solid var(--line);

@@ -7,14 +7,23 @@
 //      time, note and photos - two photos to a row, two rows to a page.
 //
 // The plan is placed in the report as the original drawing, not as a picture
-// of it, so it stays perfectly sharp when zoomed or printed. (If a PDF cannot
-// be reused that way, e.g. because it is protected, a picture is used instead.)
+// of it, so it stays perfectly sharp when zoomed or printed. A picture of the
+// plan (as the plan viewer shows it) is used instead in two cases:
+//   - the PDF cannot be reused that way, e.g. because it is protected;
+//   - the page has markups added on top of the drawing (clouds, text boxes
+//     and stamps from Bluebeam, Acrobat and the like) or layers that are
+//     switched off. pdf-lib only copies the drawing itself, so markups would
+//     be missing from the report and hidden layers would show.
 //
 // PDF pages are measured in "points" (1/72 inch) from the BOTTOM-left corner,
 // so "y" grows upwards here - the opposite of the screen.
 
 import {
+  PDFArray,
+  PDFDict,
   PDFDocument,
+  PDFName,
+  PDFNumber,
   StandardFonts,
   rgb,
   type PDFEmbeddedPage,
@@ -142,7 +151,9 @@ async function assembleReport(
   let openSource: { planFileId: number; document: Promise<PDFDocument> } | null = null;
 
   /** Get one page of an imported PDF ready to be drawn, upright, in the report. */
-  async function embedPlan(plan: Plan): Promise<{ page: PDFEmbeddedPage; width: number; height: number }> {
+  async function embedPlan(
+    plan: Plan,
+  ): Promise<{ page: PDFEmbeddedPage; width: number; height: number } | 'use a picture'> {
     if (openSource?.planFileId !== plan.planFileId) {
       const loading = getPlanPdf(plan).then((data) => {
         if (!data) throw new Error('The PDF for this plan is missing from the phone.');
@@ -151,7 +162,9 @@ async function assembleReport(
       loading.catch(() => {}); // a failure is dealt with by whoever awaits it below
       openSource = { planFileId: plan.planFileId, document: loading };
     }
-    const sourcePage = (await openSource.document).getPage(plan.pageIndex);
+    const source = await openSource.document;
+    const sourcePage = source.getPage(plan.pageIndex);
+    if (hasHiddenLayers(source) || hasMarkups(sourcePage)) return 'use a picture';
 
     // The visible part of the page is where its "media box" (the paper) and
     // "crop box" (the part meant to be shown) overlap.
@@ -256,12 +269,16 @@ async function assembleReport(
         // report again with a picture of this plan instead - see buildReport().
         throw new PlanNotReusable(plan.id);
       }
-      page.drawPage(original.page, {
-        x: left,
-        y: bottom,
-        xScale: width / original.width,
-        yScale: height / original.height,
-      });
+      if (original === 'use a picture') {
+        page.drawImage(await pictureOfPlan(plan), { x: left, y: bottom, width, height });
+      } else {
+        page.drawPage(original.page, {
+          x: left,
+          y: bottom,
+          xScale: width / original.width,
+          yScale: height / original.height,
+        });
+      }
     }
     page.drawRectangle({ x: left, y: bottom, width, height, borderColor: LIGHT_GREY, borderWidth: 0.5 });
 
@@ -464,6 +481,46 @@ async function assembleReport(
     pageCount: pages.length,
     fileName: `${safeFileName(project.name)} - SitePin report ${formatIsoDate(madeAt)}.pdf`,
   };
+}
+
+// ---- Checks on an imported PDF --------------------------------------------------------
+// These look inside the PDF's own data structure ("dictionaries" of named
+// entries). If anything about it is unexpected they answer "yes", because a
+// picture of the plan is always a safe choice.
+
+/** Does the page have markups drawn on top of it (anything but web links)? */
+function hasMarkups(page: PDFPage): boolean {
+  try {
+    const markups = page.node.Annots();
+    if (!markups) return false;
+    for (let index = 0; index < markups.size(); index++) {
+      const markup = markups.lookupMaybe(index, PDFDict);
+      if (!markup) continue;
+      const kind = markup.lookupMaybe(PDFName.of('Subtype'), PDFName);
+      if (kind === PDFName.of('Link') || kind === PDFName.of('Popup')) continue;
+      // Flags 2 ("hidden") and 32 ("not for viewing") mean it is not shown on screen.
+      const flags = markup.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber() ?? 0;
+      if ((flags & 2) !== 0 || (flags & 32) !== 0) continue;
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Does the PDF have layers that are switched off by default? */
+function hasHiddenLayers(source: PDFDocument): boolean {
+  try {
+    const layers = source.catalog.lookupMaybe(PDFName.of('OCProperties'), PDFDict);
+    const settings = layers?.lookupMaybe(PDFName.of('D'), PDFDict);
+    if (!settings) return false;
+    const switchedOff = settings.lookupMaybe(PDFName.of('OFF'), PDFArray);
+    const startingState = settings.lookupMaybe(PDFName.of('BaseState'), PDFName);
+    return (switchedOff?.size() ?? 0) > 0 || startingState === PDFName.of('OFF');
+  } catch {
+    return true;
+  }
 }
 
 // ---- Small text helpers -------------------------------------------------------------
