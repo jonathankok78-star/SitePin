@@ -11,8 +11,8 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | 0 | App skeleton, offline support, auto-deploy | Done |
 | 1 | Projects and PDF plan import | Done |
 | 2 | Plan viewer (pinch-zoom, pan) | Done |
-| 3 | Pins and camera | Next |
-| 4 | Pin details (edit, move, delete) | |
+| 3 | Pins and camera | Done |
+| 4 | Pin details (edit, move, delete) | Next |
 | 5 | PDF report | |
 | 6 | Backup, restore, storage protection | |
 | 7 | Field test fixes | |
@@ -69,10 +69,11 @@ When a newer version has been published, the app shows a "New version ready — 
 | `src/pwa.ts` | Offline support and the "Update" bar |
 | `src/db/schema.ts` | What is stored on the phone (the five database tables) |
 | `src/db/repo.ts` | Save, load and delete helpers |
-| `src/screens/` | One file per screen (project list, project detail, plan viewer, about) |
+| `src/screens/` | One file per screen (project list, project detail, plan viewer, about), plus the pin sheet |
 | `src/viewer/pdfRender.ts` | Reads PDFs, makes preview pictures, draws parts of a page |
-| `src/viewer/planView.ts` | The plan viewer: zoom, pan, and redrawing sharply after each gesture |
-| `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, double-tap) |
+| `src/viewer/planView.ts` | The plan viewer: zoom, pan, redrawing sharply after each gesture, and drawing the pins |
+| `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, tap, double-tap, long-press) |
+| `src/util/photos.ts` | Shrinks each camera photo before it is saved |
 | `src/ui/` | Shared parts: title bar, dialogs, "please wait" overlay |
 | `src/util/` | Small shared helpers |
 | `src/styles.css` | Colours, sizes, layout |

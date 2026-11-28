@@ -1,12 +1,13 @@
-// Finger gestures on the plan: drag to move, pinch to zoom, double-tap.
+// Finger gestures on the plan: drag to move, pinch to zoom, tap, double-tap,
+// and long-press (hold still for half a second).
 //
 // This file only works out WHAT the fingers are doing and reports it through
-// the handlers below. It knows nothing about PDFs or zoom levels; planView.ts
-// decides what each gesture does to the picture.
+// the handlers below. It knows nothing about PDFs, zoom levels or pins;
+// planView.ts decides what each gesture does.
 //
 // It uses "pointer events", the browser's common language for fingers, mouse
 // and Apple Pencil, so the same code also works with a mouse on the laptop
-// (drag to move, scroll wheel to zoom).
+// (drag to move, scroll wheel to zoom, click-and-hold for a long-press).
 
 export interface GestureHandlers {
   /** The first finger has touched the plan. */
@@ -17,8 +18,17 @@ export interface GestureHandlers {
   onZoom(factor: number, x: number, y: number): void;
   /** The last finger has lifted. Velocity is how fast it was moving, in pixels per millisecond. */
   onEnd(velocityX: number, velocityY: number): void;
-  /** Two quick taps on the same spot. */
+  /** One quick tap. Answer true if the tap was used (e.g. it hit a pin). */
+  onTap(x: number, y: number): boolean;
+  /** Two quick taps on the same spot (when the first was not used by onTap). */
   onDoubleTap(x: number, y: number): void;
+  /** A finger has been held still on one spot for half a second. */
+  onLongPress(x: number, y: number): void;
+  /**
+   * The finger that made the long-press has lifted. byTouch is true for a
+   * finger or pencil, false for a mouse.
+   */
+  onLongPressEnd(byTouch: boolean): void;
 }
 
 interface Point {
@@ -26,9 +36,11 @@ interface Point {
   y: number;
 }
 
-// What counts as a "tap": the finger barely moves and lifts quickly.
-const TAP_MAX_MOVE = 10; // pixels
-const TAP_MAX_TIME = 300; // milliseconds
+/** A finger counts as "still" while it stays within this many pixels of where it landed. */
+const STILL_DISTANCE = 10;
+/** A tap must lift within this time; a long-press must hold for longer. In milliseconds. */
+const TAP_MAX_TIME = 300;
+const LONG_PRESS_TIME = 500;
 // What counts as a "double" tap: the second tap is soon after and close by.
 const DOUBLE_TAP_MAX_GAP = 300; // milliseconds
 const DOUBLE_TAP_MAX_DISTANCE = 30; // pixels
@@ -41,11 +53,16 @@ export function attachGestures(element: HTMLElement, handlers: GestureHandlers):
   // Where each finger currently is, by the browser's id for that finger.
   const fingers = new Map<number, Point>();
 
-  // For telling a tap from a drag.
-  let couldBeTap = false;
+  // For telling a tap and a long-press from a drag: where and when the first
+  // finger landed, and whether it has stayed still and alone since.
+  let touchStart: Point = { x: 0, y: 0 };
   let touchStartTime = 0;
-  let distanceMoved = 0;
+  let stillAndAlone = false;
   let lastTap: (Point & { time: number }) | null = null;
+
+  // For the long-press.
+  let longPressTimer = 0;
+  let longPressing = false;
 
   // For the "flick": how fast the finger was moving just before it lifted.
   let velocity: Point = { x: 0, y: 0 };
@@ -55,6 +72,12 @@ export function attachGestures(element: HTMLElement, handlers: GestureHandlers):
   function pointOf(event: PointerEvent | WheelEvent): Point {
     const box = element.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  /** The finger moved away or was joined by another: this is no longer a tap or long-press. */
+  function noLongerStill(): void {
+    stillAndAlone = false;
+    clearTimeout(longPressTimer);
   }
 
   element.addEventListener('pointerdown', (event) => {
@@ -68,30 +91,45 @@ export function attachGestures(element: HTMLElement, handlers: GestureHandlers):
     } catch {
       // carry on without capture
     }
-    fingers.set(event.pointerId, pointOf(event));
+    const point = pointOf(event);
+    fingers.set(event.pointerId, point);
     velocity = { x: 0, y: 0 };
 
-    if (fingers.size === 1) {
-      couldBeTap = true;
-      touchStartTime = event.timeStamp;
-      distanceMoved = 0;
-      handlers.onStart();
-    } else {
-      couldBeTap = false; // two fingers down is never a tap
+    if (fingers.size > 1) {
+      noLongerStill(); // two fingers down is a pinch
+      return;
     }
+
+    touchStart = point;
+    touchStartTime = event.timeStamp;
+    stillAndAlone = true;
+    longPressing = false;
+    handlers.onStart();
+
+    // If nothing disturbs it in the next half second, it is a long-press.
+    clearTimeout(longPressTimer);
+    longPressTimer = window.setTimeout(() => {
+      if (!stillAndAlone) return;
+      stillAndAlone = false;
+      longPressing = true;
+      handlers.onLongPress(touchStart.x, touchStart.y);
+    }, LONG_PRESS_TIME);
   });
 
   element.addEventListener('pointermove', (event) => {
     const before = fingers.get(event.pointerId);
     if (!before) return; // a mouse moving with no button pressed
     const now = pointOf(event);
+    fingers.set(event.pointerId, now);
+
+    // After a long-press the plan stays put until the finger lifts.
+    if (longPressing) return;
 
     if (fingers.size === 1) {
       // One finger: drag the plan.
       const dx = now.x - before.x;
       const dy = now.y - before.y;
-      fingers.set(event.pointerId, now);
-      distanceMoved += Math.hypot(dx, dy);
+      if (distance(now, touchStart) > STILL_DISTANCE) noLongerStill();
 
       // Keep a running average of the speed, for the flick at the end.
       const elapsed = event.timeStamp - lastMoveTime;
@@ -109,16 +147,14 @@ export function attachGestures(element: HTMLElement, handlers: GestureHandlers):
       const other = [...fingers].find(([id]) => id !== event.pointerId)![1];
       const middleBefore = middle(before, other);
       const spreadBefore = distance(before, other);
-      fingers.set(event.pointerId, now);
       const middleNow = middle(now, other);
       const spreadNow = distance(now, other);
 
       // The midpoint moving = dragging; the fingers spreading apart = zooming.
       handlers.onPan(middleNow.x - middleBefore.x, middleNow.y - middleBefore.y);
       if (spreadBefore > 0) handlers.onZoom(spreadNow / spreadBefore, middleNow.x, middleNow.y);
-    } else {
-      fingers.set(event.pointerId, now); // three or more fingers: ignore
     }
+    // Three or more fingers: ignored.
   });
 
   // "pointercancel" is the phone taking the touch away, e.g. for an incoming call.
@@ -132,33 +168,48 @@ export function attachGestures(element: HTMLElement, handlers: GestureHandlers):
       }
 
       // The last finger has lifted.
+      clearTimeout(longPressTimer);
+
+      if (longPressing) {
+        longPressing = false;
+        lastTap = null;
+        handlers.onEnd(0, 0);
+        handlers.onLongPressEnd(event.pointerType !== 'mouse');
+        return;
+      }
+
       // If it had already stopped moving before lifting, there is no flick.
       if (event.timeStamp - lastMoveTime > 80) velocity = { x: 0, y: 0 };
       handlers.onEnd(velocity.x, velocity.y);
 
       const wasTap =
-        type === 'pointerup' &&
-        couldBeTap &&
-        distanceMoved < TAP_MAX_MOVE &&
-        event.timeStamp - touchStartTime < TAP_MAX_TIME;
+        type === 'pointerup' && stillAndAlone && event.timeStamp - touchStartTime < TAP_MAX_TIME;
+      stillAndAlone = false;
       if (!wasTap) {
         lastTap = null;
         return;
       }
 
       const tap = { ...pointOf(event), time: event.timeStamp };
-      if (
-        lastTap &&
+      const isSecondTap =
+        lastTap !== null &&
         tap.time - lastTap.time < DOUBLE_TAP_MAX_GAP &&
-        distance(tap, lastTap) < DOUBLE_TAP_MAX_DISTANCE
-      ) {
+        distance(tap, lastTap) < DOUBLE_TAP_MAX_DISTANCE;
+
+      if (isSecondTap) {
         lastTap = null;
         handlers.onDoubleTap(tap.x, tap.y);
+      } else if (handlers.onTap(tap.x, tap.y)) {
+        lastTap = null; // the tap was used, so it cannot start a double-tap
       } else {
         lastTap = tap;
       }
     });
   }
+
+  // A long-press with a mouse or on Android would also open the browser's
+  // own pop-up menu; switch that off over the plan.
+  element.addEventListener('contextmenu', (event) => event.preventDefault());
 
   // Laptop only: the mouse wheel (or a trackpad pinch) zooms about the cursor.
   element.addEventListener(

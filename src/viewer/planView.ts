@@ -14,13 +14,19 @@
 //
 // Positions on the page are measured in PDF "points" (1/72 inch on paper)
 // from the top-left corner of the page.
+//
+// Pins are drawn on top of the pictures. Each pin remembers its spot as a
+// fraction of the page (e.g. 0.25 across, 0.6 down), and its place on screen
+// is worked out afresh from that every time the view changes. That is why a
+// pin stays on exactly the same spot of the drawing at any zoom or rotation.
 
 import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { el } from '../util/dom';
 import { jpegUrl } from '../util/objectUrls';
-import type { Plan } from '../db/schema';
+import type { Pin, Plan } from '../db/schema';
 import { attachGestures } from './gestures';
-import { drawPagePart, freeCanvas, type PageDrawing } from './pdfRender';
+import { freeCanvas } from '../util/canvas';
+import { drawPagePart, type PageDrawing } from './pdfRender';
 
 /** Furthest zoom in: screen pixels per PDF point. 8 is about 8x printed size. */
 const MAX_ZOOM = 8;
@@ -32,6 +38,10 @@ const SHARP_MAX_PIXELS = 6_000_000;
 const MAX_CANVAS_SIDE = 4096;
 /** Fastest the plan may slide after a flick, in pixels per millisecond. */
 const MAX_FLICK_SPEED = 3;
+/** A tap this close to the middle of a pin's head counts as a tap on the pin, in pixels. */
+const PIN_TAP_DISTANCE = 24;
+/** How far above its exact spot the middle of a pin's round head is, in pixels (see styles.css). */
+const PIN_HEAD_HEIGHT = 21;
 /** How long to wait after a gesture before redrawing sharply, in milliseconds. */
 const SHARPEN_DELAY = 150;
 
@@ -40,8 +50,20 @@ export interface PlanView {
   showPage(page: PDFPageProxy): void;
   /** Zoom out to show the whole plan. */
   fit(): void;
+  /** Show these pins on the plan. newPinId, if given, makes that pin "pop" into place. */
+  setPins(pins: Pin[], newPinId?: number): void;
   /** Stop everything and free memory. Call when leaving the screen. */
   close(): void;
+}
+
+/** Things that happen on the plan which the screen decides what to do about. */
+export interface PlanViewEvents {
+  /** A finger was held still on the page. x and y are fractions of the page (0 to 1). */
+  onLongPress(x: number, y: number): void;
+  /** That finger has now lifted. byTouch is false if it was a mouse. */
+  onLongPressEnd(byTouch: boolean): void;
+  /** A pin was tapped. */
+  onPinTap(pinId: number): void;
 }
 
 /** One of the stacked pictures. */
@@ -66,7 +88,11 @@ interface Box {
  * Show a plan inside "surface" (an empty element that fills the viewing area).
  * The preview picture appears at once; call showPage() when the PDF has opened.
  */
-export function createPlanView(surface: HTMLElement, plan: Plan): PlanView {
+export function createPlanView(
+  surface: HTMLElement,
+  plan: Plan,
+  events: PlanViewEvents,
+): PlanView {
   const pageWidth = plan.widthPt;
   const pageHeight = plan.heightPt;
 
@@ -138,6 +164,36 @@ export function createPlanView(surface: HTMLElement, plan: Plan): PlanView {
   let sharpDrawing: PageDrawing | null = null;
   let sharpenTimer = 0;
 
+  // ---- Pins -------------------------------------------------------------
+
+  // A see-through layer over the pictures that the pin markers sit on.
+  const pinLayer = el('div', { class: 'viewer-pins' });
+  surface.append(pinLayer);
+  let markers: Array<{ pin: Pin; element: HTMLElement }> = [];
+
+  /** Where a spot given as fractions of the page is on screen right now, in pixels. */
+  function screenPosition(pin: Pin): { left: number; top: number } {
+    return {
+      left: x + pin.x * pageWidth * scale,
+      top: y + pin.y * pageHeight * scale,
+    };
+  }
+
+  /** The pin whose head is under a screen point, if any (the nearest, if pins overlap). */
+  function pinAt(screenX: number, screenY: number): Pin | null {
+    let nearest: Pin | null = null;
+    let nearestDistance = PIN_TAP_DISTANCE;
+    for (const { pin } of markers) {
+      const { left, top } = screenPosition(pin);
+      const away = Math.hypot(screenX - left, screenY - (top - PIN_HEAD_HEIGHT));
+      if (away < nearestDistance) {
+        nearest = pin;
+        nearestDistance = away;
+      }
+    }
+    return nearest;
+  }
+
   /** Move and stretch every layer to match the current view. Fast: no redrawing. */
   function draw(): void {
     for (const layer of layers) {
@@ -145,6 +201,11 @@ export function createPlanView(surface: HTMLElement, plan: Plan): PlanView {
       const left = x + layer.left * scale;
       const top = y + layer.top * scale;
       layer.element.style.transform = `translate(${left}px, ${top}px) scale(${stretch})`;
+    }
+    // Pins move with the drawing but are never stretched: always the same size.
+    for (const marker of markers) {
+      const { left, top } = screenPosition(marker.pin);
+      marker.element.style.transform = `translate(${left}px, ${top}px)`;
     }
   }
 
@@ -270,6 +331,21 @@ export function createPlanView(surface: HTMLElement, plan: Plan): PlanView {
       } else {
         sharpenSoon();
       }
+    },
+    onTap(tapX, tapY) {
+      const pin = pinAt(tapX, tapY);
+      if (pin) events.onPinTap(pin.id);
+      return pin !== null;
+    },
+    onLongPress(pressX, pressY) {
+      // Turn the screen position into a fraction of the page.
+      const pageX = (pressX - x) / scale / pageWidth;
+      const pageY = (pressY - y) / scale / pageHeight;
+      const onThePage = pageX >= 0 && pageX <= 1 && pageY >= 0 && pageY <= 1;
+      if (onThePage) events.onLongPress(pageX, pageY);
+    },
+    onLongPressEnd(byTouch) {
+      events.onLongPressEnd(byTouch);
     },
     onDoubleTap(tapX, tapY) {
       // Double-tap zooms in to a readable size; double-tap again shows the whole plan.
@@ -481,6 +557,23 @@ export function createPlanView(surface: HTMLElement, plan: Plan): PlanView {
     fit() {
       animateZoom(fitScale(), width / 2, height / 2);
     },
+    setPins(pins, newPinId) {
+      markers = pins.map((pin) => ({
+        pin,
+        element: el(
+          'div',
+          { class: pin.id === newPinId ? 'pin pin-new' : 'pin' },
+          el(
+            'div',
+            { class: 'pin-body' },
+            el('div', { class: 'pin-head' }),
+            el('span', { class: pin.number > 99 ? 'pin-number pin-number-small' : 'pin-number' }, String(pin.number)),
+          ),
+        ),
+      }));
+      pinLayer.replaceChildren(...markers.map((marker) => marker.element));
+      draw();
+    },
     close() {
       closed = true;
       sizeWatcher.disconnect();
@@ -488,6 +581,7 @@ export function createPlanView(surface: HTMLElement, plan: Plan): PlanView {
       cancelSharpen();
       baseDrawing?.cancel();
       for (const layer of [...layers]) removeLayer(layer);
+      pinLayer.remove();
     },
   };
 }

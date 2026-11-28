@@ -11,6 +11,7 @@ import {
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 // "?url" asks Vite for the web address of this file instead of its contents.
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { canvasToJpeg, freeCanvas } from '../util/canvas';
 
 // PDF.js does its heavy work in a "worker" (a background thread) so the
 // screen stays responsive while a big drawing is being read.
@@ -145,15 +146,6 @@ export function drawPagePart(
   return { canvas, done, cancel: () => task.cancel() };
 }
 
-/**
- * Give back the memory a canvas uses. iPhones have a strict limit on the
- * total size of all canvases, so every one is freed as soon as it is replaced.
- */
-export function freeCanvas(canvas: HTMLCanvasElement): void {
-  canvas.width = 0;
-  canvas.height = 0;
-}
-
 /** Turn a PDF.js error into a sentence a person can act on. */
 export function describePdfError(error: unknown): string {
   const name = error instanceof Error ? error.name : '';
@@ -167,18 +159,4 @@ export function describePdfError(error: unknown): string {
     return 'The phone is out of storage space for SitePin.';
   }
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Save what is drawn on a canvas as JPEG bytes. quality: 0 (worst) to 1 (best). */
-function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<ArrayBuffer> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob.arrayBuffer());
-        else reject(new Error('Could not create the preview picture.'));
-      },
-      'image/jpeg',
-      quality,
-    );
-  });
 }

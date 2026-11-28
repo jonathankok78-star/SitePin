@@ -23,7 +23,10 @@ export interface Project {
   updatedAt: number;
   /** When a backup was last exported (null = never). Used from Stage 6. */
   lastBackupAt: number | null;
-  /** The number the next new pin will get. Pin numbers are never reused. */
+  /**
+   * The number the next new pin will get. A deleted pin's number is never
+   * reused; only a pin cancelled straight after being dropped hands its number back.
+   */
   nextPinNumber: number;
 }
 

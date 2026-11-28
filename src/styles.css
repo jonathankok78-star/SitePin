@@ -324,6 +324,157 @@ label {
   opacity: 0.7;
 }
 
+/* Short instruction shown at the top of a plan that has no pins yet */
+.viewer-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  width: max-content;
+  max-width: 90%;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgba(23, 33, 43, 0.8);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none; /* touches pass straight through to the plan */
+}
+
+/* ---------- Pins on the plan ---------- */
+
+/* See-through layer over the plan pictures that holds the pins */
+.viewer-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none; /* taps are worked out by viewer/planView.ts instead */
+}
+
+/* A pin is a point with no size, placed exactly on its spot of the drawing.
+   The visible marker hangs above it, with its tip touching the spot. */
+.pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.pin-body {
+  position: absolute;
+  left: -15px;
+  top: -36px;
+  width: 30px;
+  height: 36px;
+  transform-origin: 50% 100%; /* grow from the tip */
+}
+
+/* The orange teardrop: a circle with one square corner, turned to point down */
+.pin-head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--orange);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  transform: rotate(-45deg);
+}
+
+.pin-number {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pin-number-small {
+  font-size: 11px; /* three-digit numbers */
+}
+
+/* A pin that was just dropped "pops" up from its tip, so it is clear the long-press registered */
+.pin-new .pin-body {
+  animation: pin-pop 0.3s ease-out;
+}
+
+@keyframes pin-pop {
+  from {
+    transform: scale(0.2);
+  }
+  70% {
+    transform: scale(1.25);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* ---------- Pin sheet (photos, Take photo, note) ---------- */
+
+.pin-sheet .dialog-body {
+  padding: 16px;
+}
+
+.pin-sheet .dialog-title {
+  margin-bottom: 8px;
+}
+
+/* Row of photo previews; scrolls sideways when there are many */
+.photo-strip {
+  display: flex;
+  gap: 8px;
+  min-height: 76px;
+  margin-bottom: 12px;
+  overflow-x: auto;
+}
+
+.photo-strip-empty {
+  align-self: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.photo-thumb {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.btn.btn-camera {
+  min-height: 56px;
+  margin-bottom: 12px;
+  font-size: 18px;
+}
+
+/* A button that is busy (e.g. saving a photo): dimmed, and taps are ignored */
+.btn-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Dark blue button, used where orange is already taken by the main action */
+.btn.btn-navy {
+  background: var(--navy);
+}
+
 /* ---------- Cards and status list (About screen) ---------- */
 
 .card {

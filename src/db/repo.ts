@@ -3,7 +3,7 @@
 // so all the rules (e.g. "deleting a plan also deletes its pins") live here.
 
 import Dexie from 'dexie';
-import { db, type Plan, type Project } from './schema';
+import { db, type Photo, type Pin, type Plan, type Project } from './schema';
 
 // ---------------------------------------------------------------- Projects
 
@@ -170,5 +170,112 @@ export async function deletePlan(planId: number): Promise<void> {
     if (pagesLeft === 0) await db.planFiles.delete(plan.planFileId);
 
     await db.projects.update(plan.projectId, { updatedAt: Date.now() });
+  });
+}
+
+// -------------------------------------------------------------------- Pins
+
+/** The pins on one plan, lowest number first. */
+export function listPins(planId: number): Promise<Pin[]> {
+  return db.pins.where('planId').equals(planId).sortBy('number');
+}
+
+/** How many pins each plan of a project has: a lookup from plan id to count. */
+export async function countPinsByPlan(projectId: number): Promise<Map<number, number>> {
+  const counts = new Map<number, number>();
+  await db.pins
+    .where('projectId')
+    .equals(projectId)
+    .each((pin) => counts.set(pin.planId, (counts.get(pin.planId) ?? 0) + 1));
+  return counts;
+}
+
+/**
+ * Drop a new pin on a plan. x and y are fractions of the page (0 to 1).
+ * The pin takes the project's next number.
+ */
+export function addPin(plan: Plan, x: number, y: number): Promise<Pin> {
+  return db.transaction('rw', [db.projects, db.pins], async () => {
+    const project = await db.projects.get(plan.projectId);
+    if (!project) throw new Error('This project no longer exists.');
+
+    const now = Date.now();
+    const pin = {
+      projectId: plan.projectId,
+      planId: plan.id,
+      number: project.nextPinNumber,
+      x,
+      y,
+      note: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const id = await db.pins.add(pin);
+    await db.projects.update(project.id, {
+      nextPinNumber: project.nextPinNumber + 1,
+      updatedAt: now,
+    });
+    return { ...pin, id };
+  });
+}
+
+/**
+ * Take back a pin that was only just dropped (e.g. by an accidental long
+ * press). If no newer pin exists, its number is handed back as well, so a
+ * slip of the finger does not leave a gap in the numbering.
+ */
+export async function undoNewPin(pinId: number): Promise<void> {
+  await db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
+    const pin = await db.pins.get(pinId);
+    if (!pin) return;
+    await db.photos.where('pinId').equals(pinId).delete();
+    await db.pins.delete(pinId);
+
+    const project = await db.projects.get(pin.projectId);
+    if (project && project.nextPinNumber === pin.number + 1) {
+      await db.projects.update(project.id, { nextPinNumber: pin.number });
+    }
+  });
+}
+
+export async function setPinNote(pinId: number, note: string): Promise<void> {
+  await db.pins.update(pinId, { note, updatedAt: Date.now() });
+}
+
+// ------------------------------------------------------------------ Photos
+
+/**
+ * A pin's photos, in the order they were taken.
+ * (This loads the full pictures as well as the small previews. That is fine
+ * for the handful of photos one pin has.)
+ */
+export function listPhotos(pinId: number): Promise<Photo[]> {
+  return db.photos.where('pinId').equals(pinId).sortBy('sortOrder');
+}
+
+/** What the camera step provides for a new photo (see util/photos.ts). */
+export interface NewPhoto {
+  data: ArrayBuffer;
+  thumb: ArrayBuffer;
+  width: number;
+  height: number;
+}
+
+/** Save a photo against a pin. */
+export function addPhoto(pin: Pin, photo: NewPhoto): Promise<Photo> {
+  return db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
+    const now = Date.now();
+    const photosSoFar = await db.photos.where('pinId').equals(pin.id).count();
+    const row = {
+      ...photo,
+      projectId: pin.projectId,
+      pinId: pin.id,
+      takenAt: now,
+      sortOrder: photosSoFar,
+    };
+    const id = await db.photos.add(row);
+    await db.pins.update(pin.id, { updatedAt: now });
+    await db.projects.update(pin.projectId, { updatedAt: now });
+    return { ...row, id };
   });
 }

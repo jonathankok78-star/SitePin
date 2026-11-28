@@ -11,6 +11,7 @@ import { describePdfError, readPlanPages } from '../viewer/pdfRender';
 import type { Plan, Project } from '../db/schema';
 import {
   addPlanFile,
+  countPinsByPlan,
   countPinsInProject,
   countPinsOnPlan,
   deletePlan,
@@ -41,6 +42,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
     }
 
     const plans = await listPlans(projectId);
+    const pinCounts = await countPinsByPlan(projectId);
 
     page.replaceChildren(
       header({
@@ -59,14 +61,18 @@ export function projectDetailScreen(projectId: number): HTMLElement {
               el('p', {}, 'Add a floor plan PDF from the Files app. Each page becomes one plan that you can name.'),
             )
           : el('h2', { class: 'section-title' }, `Plans (${plans.length})`),
-        plans.length > 0 && el('div', { class: 'list' }, ...plans.map(planRow)),
+        plans.length > 0 && el(
+            'div',
+            { class: 'list' },
+            ...plans.map((plan) => planRow(plan, pinCounts.get(plan.id) ?? 0)),
+          ),
       ),
       el('div', { class: 'bottom-bar' }, addPdfButton()),
     );
   }
 
-  /** One line in the list: preview picture, name, source page, and a "..." menu. */
-  function planRow(plan: Plan): HTMLElement {
+  /** One line in the list: preview picture, name, source page, pin count, and a "..." menu. */
+  function planRow(plan: Plan, pinCount: number): HTMLElement {
     return el(
       'div',
       { class: 'row' },
@@ -81,7 +87,11 @@ export function projectDetailScreen(projectId: number): HTMLElement {
           'span',
           { class: 'row-text' },
           el('span', { class: 'row-title' }, plan.name),
-          el('span', { class: 'row-sub' }, `Page ${plan.pageIndex + 1} · ${plan.fileName}`),
+          el(
+            'span',
+            { class: 'row-sub' },
+            `${plural(pinCount, 'pin')} · Page ${plan.pageIndex + 1} · ${plan.fileName}`,
+          ),
         ),
       ),
       el(

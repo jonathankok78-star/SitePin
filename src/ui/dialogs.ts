@@ -33,8 +33,24 @@ export function openDialog<T>(
     // The contents go in an inner box, so a tap that lands directly on the
     // <dialog> itself can only be a tap on the dimmed area around it.
     dialog.append(el('div', { class: 'dialog-body' }, ...build(close)));
+    // For the first moments, taps on the dialog are ignored. Otherwise the
+    // very touch that opened it (e.g. a finger lifting after dropping a pin)
+    // could land on one of its buttons, or on the dimmed area, by accident.
+    // ("isTrusted" is true only for real taps, not for ones the app makes itself.)
+    const openedAt = performance.now();
+    const tooSoon = () => performance.now() - openedAt < 400;
+    dialog.addEventListener(
+      'click',
+      (event) => {
+        if (event.isTrusted && tooSoon()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true, // "capture": this runs before any button's own tap handler
+    );
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) close(null);
+      if (event.target === dialog && !tooSoon()) close(null);
     });
     // "cancel" fires for the Esc key on a keyboard.
     dialog.addEventListener('cancel', (event) => {
