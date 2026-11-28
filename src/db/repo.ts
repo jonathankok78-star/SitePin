@@ -69,6 +69,15 @@ export function listPlans(projectId: number): Promise<Plan[]> {
     .toArray();
 }
 
+export function getPlan(id: number): Promise<Plan | undefined> {
+  return db.plans.get(id);
+}
+
+/** The raw bytes of the PDF a plan came from (can be many megabytes). */
+export async function getPlanPdf(plan: Plan): Promise<ArrayBuffer | undefined> {
+  return (await db.planFiles.get(plan.planFileId))?.data;
+}
+
 /** What the import step provides for each page of a new PDF. */
 export interface NewPlanPage {
   name: string;

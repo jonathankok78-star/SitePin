@@ -7,6 +7,7 @@ import {
   getDocument,
   GlobalWorkerOptions,
   type PDFDocumentProxy,
+  type PDFPageProxy,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 // "?url" asks Vite for the web address of this file instead of its contents.
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
@@ -82,10 +83,8 @@ export async function readPlanPages(
         thumb: await canvasToJpeg(canvas, 0.8),
       });
 
-      // Free the memory used by this page before moving to the next one
-      // (iPhones have a strict limit on canvas memory).
-      canvas.width = 0;
-      canvas.height = 0;
+      // Free the memory used by this page before moving to the next one.
+      freeCanvas(canvas);
       page.cleanup();
 
       onProgress?.(pageNumber, pdf.numPages);
@@ -94,6 +93,65 @@ export async function readPlanPages(
   } finally {
     await closePdf(pdf);
   }
+}
+
+/** A picture of (part of) a page that is being drawn in the background. */
+export interface PageDrawing {
+  /** The picture. Only complete once "done" has answered true. */
+  canvas: HTMLCanvasElement;
+  /** Answers true when the drawing finished, false if it was cancelled or failed. */
+  done: Promise<boolean>;
+  /** Stop drawing, e.g. because the user has started zooming again. */
+  cancel(): void;
+}
+
+/**
+ * Draw a rectangular part of a page onto a new canvas (a "canvas" is a
+ * picture the app can draw on).
+ *
+ * pixelsPerPoint sets the sharpness: how many canvas pixels each PDF point
+ * (1/72 inch on paper) gets. left/top/width/height say which rectangle of the
+ * page - as it would be at that sharpness - to draw, in pixels.
+ */
+export function drawPagePart(
+  page: PDFPageProxy,
+  pixelsPerPoint: number,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): PageDrawing {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+
+  // offsetX/offsetY slide the page so the point (left, top) lands on the
+  // canvas's top-left corner; whatever falls outside the canvas is not kept.
+  const viewport = page.getViewport({ scale: pixelsPerPoint, offsetX: -left, offsetY: -top });
+  const task = page.render({ canvas, viewport });
+
+  const done = task.promise.then(
+    () => true,
+    (error: unknown) => {
+      freeCanvas(canvas);
+      // Being cancelled is normal; anything else is worth a note for debugging.
+      if (!(error instanceof Error && error.name === 'RenderingCancelledException')) {
+        console.warn('Could not draw the plan:', error);
+      }
+      return false;
+    },
+  );
+
+  return { canvas, done, cancel: () => task.cancel() };
+}
+
+/**
+ * Give back the memory a canvas uses. iPhones have a strict limit on the
+ * total size of all canvases, so every one is freed as soon as it is replaced.
+ */
+export function freeCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
 }
 
 /** Turn a PDF.js error into a sentence a person can act on. */

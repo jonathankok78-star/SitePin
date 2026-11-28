@@ -3,10 +3,10 @@
 import { el } from '../util/dom';
 import { plural, withoutPdfExtension } from '../util/text';
 import { jpegUrl, releaseObjectUrls } from '../util/objectUrls';
-import { goBack } from '../router';
+import { goBack, navigate } from '../router';
 import { header } from '../ui/header';
 import { askConfirm, askText, chooseAction, openDialog, showMessage } from '../ui/dialogs';
-import { showBusy, showToast } from '../ui/feedback';
+import { showBusy } from '../ui/feedback';
 import { describePdfError, readPlanPages } from '../viewer/pdfRender';
 import type { Plan, Project } from '../db/schema';
 import {
@@ -74,7 +74,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
         'button',
         {
           class: 'row-main',
-          onclick: () => showToast('The plan viewer arrives in Stage 2.'),
+          onclick: () => navigate(`/project/${projectId}/plan/${plan.id}`),
         },
         el('img', { class: 'thumb', src: jpegUrl(plan.thumb), alt: '' }),
         el(

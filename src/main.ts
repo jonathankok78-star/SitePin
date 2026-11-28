@@ -7,6 +7,7 @@ import { releaseObjectUrls } from './util/objectUrls';
 import { startRouter, type Route } from './router';
 import { projectListScreen } from './screens/projectList';
 import { projectDetailScreen } from './screens/projectDetail';
+import { planViewerScreen } from './screens/planViewer';
 import { aboutScreen } from './screens/about';
 
 // 1. Switch on offline support (saves the app files on the phone).
@@ -36,6 +37,8 @@ function screenFor(route: Route): HTMLElement {
       return projectListScreen();
     case 'project':
       return projectDetailScreen(route.projectId);
+    case 'plan':
+      return planViewerScreen(route.projectId, route.planId);
     case 'about':
       return aboutScreen();
   }
