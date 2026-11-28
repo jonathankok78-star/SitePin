@@ -46,6 +46,14 @@ export async function renameProject(id: number, name: string): Promise<void> {
   await db.projects.update(id, { name, updatedAt: Date.now() });
 }
 
+/**
+ * Record that a backup of the project was made at the given time.
+ * (This deliberately leaves "updatedAt" alone: a backup is not a change.)
+ */
+export async function markBackedUp(id: number, when: number): Promise<void> {
+  await db.projects.update(id, { lastBackupAt: when });
+}
+
 /** Delete a project and everything in it: PDFs, plans, pins and photos. */
 export async function deleteProject(id: number): Promise<void> {
   // A "transaction" means all of these deletes happen together or not at all,
@@ -137,9 +145,12 @@ export function addPlanFile(
 
 /** Rename several plans at once. Takes a list of [planId, newName] pairs. */
 export async function renamePlans(names: Array<[number, string]>): Promise<void> {
-  await db.transaction('rw', [db.plans], async () => {
+  await db.transaction('rw', [db.projects, db.plans], async () => {
     for (const [planId, name] of names) {
+      const plan = await db.plans.get(planId);
+      if (!plan) continue;
       await db.plans.update(planId, { name });
+      await db.projects.update(plan.projectId, { updatedAt: Date.now() });
     }
   });
 }
@@ -239,12 +250,26 @@ export async function undoNewPin(pinId: number): Promise<void> {
 }
 
 export async function setPinNote(pinId: number, note: string): Promise<void> {
-  await db.pins.update(pinId, { note, updatedAt: Date.now() });
+  await changePin(pinId, { note });
 }
 
 /** Move a pin to a new spot on its plan. x and y are fractions of the page (0 to 1). */
 export async function movePin(pinId: number, x: number, y: number): Promise<void> {
-  await db.pins.update(pinId, { x, y, updatedAt: Date.now() });
+  await changePin(pinId, { x, y });
+}
+
+/**
+ * Change some details of a pin. The pin and its project are both marked as
+ * changed just now, which is how the app knows a backup is out of date.
+ */
+async function changePin(pinId: number, changes: Partial<Pin>): Promise<void> {
+  await db.transaction('rw', [db.projects, db.pins], async () => {
+    const pin = await db.pins.get(pinId);
+    if (!pin) return;
+    const now = Date.now();
+    await db.pins.update(pinId, { ...changes, updatedAt: now });
+    await db.projects.update(pin.projectId, { updatedAt: now });
+  });
 }
 
 /** Delete a pin and its photos. Its number is not given to another pin. */

@@ -650,7 +650,37 @@ label {
   background: var(--navy);
 }
 
+/* ---------- Backup line on the project screen ---------- */
+
+.backup-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 12px 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.backup-status {
+  font-size: 14px;
+}
+
+.backup-row .btn {
+  flex: none;
+}
+
+.empty .empty-extra {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
 /* ---------- Cards and status list (About screen) ---------- */
+
+.card-text {
+  margin: 8px 0 10px;
+}
 
 .card {
   background: var(--card);

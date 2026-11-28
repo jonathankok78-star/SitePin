@@ -1,4 +1,5 @@
-// One project: its list of plans, importing floor plan PDFs, and making the PDF report.
+// One project: its list of plans, importing floor plan PDFs, making the PDF
+// report, and backing the project up.
 
 import { el } from '../util/dom';
 import { plural, withoutPdfExtension } from '../util/text';
@@ -6,7 +7,10 @@ import { jpegUrl, releaseObjectUrls } from '../util/objectUrls';
 import { goBack, navigate } from '../router';
 import { header } from '../ui/header';
 import { askConfirm, askText, chooseAction, openDialog, showMessage } from '../ui/dialogs';
-import { showBusy } from '../ui/feedback';
+import { showBusy, showToast } from '../ui/feedback';
+import { fileSize, offerFile } from '../ui/shareDialog';
+import { formatDateTime } from '../util/dates';
+import { describeError } from '../util/errors';
 import { shareOrDownload, willShare } from '../util/share';
 import { describePdfError, readPlanPages } from '../viewer/pdfRender';
 import type { Plan, Project } from '../db/schema';
@@ -19,6 +23,7 @@ import {
   deleteProject,
   getProject,
   listPlans,
+  markBackedUp,
   renamePlans,
   renameProject,
 } from '../db/repo';
@@ -67,6 +72,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
             { class: 'list' },
             ...plans.map((plan) => planRow(plan, pinCounts.get(plan.id) ?? 0)),
           ),
+        plans.length > 0 && backupRow(project),
       ),
       el(
         'div',
@@ -74,6 +80,28 @@ export function projectDetailScreen(projectId: number): HTMLElement {
         addPdfButton(),
         el('button', { class: 'btn btn-navy', onclick: () => void exportReport() }, 'PDF report'),
       ),
+    );
+  }
+
+  /** Whether the project's latest changes are in a backup, with a button to make one. */
+  function backupRow(project: Project): HTMLElement {
+    const last = project.lastBackupAt;
+    const [status, tone] =
+      last === null
+        ? ['Never backed up', 'warn']
+        : project.updatedAt > last
+          ? [`Changed since the last backup (${formatDateTime(last)})`, 'warn']
+          : [`Backed up ${formatDateTime(last)}`, 'good'];
+    return el(
+      'div',
+      { class: 'backup-row' },
+      el(
+        'div',
+        { class: 'row-text' },
+        el('span', { class: 'row-title' }, 'Backup'),
+        el('span', { class: `backup-status tone-${tone}` }, status),
+      ),
+      el('button', { class: 'btn btn-plain btn-small', onclick: () => void backUpProject() }, 'Back up now'),
     );
   }
 
@@ -261,39 +289,64 @@ export function projectDetailScreen(projectId: number): HTMLElement {
       pageCount = report.pageCount;
     } catch (error) {
       busy.close();
-      await showMessage('Could not build the report', error instanceof Error ? error.message : String(error));
+      await showMessage('Could not build the report', describeError(error));
       return;
     }
     busy.close();
 
-    // Sharing is a second step with its own button, because a phone only
-    // opens the share sheet in direct response to a tap.
-    const megabyte = 1024 * 1024;
-    const size =
-      file.size < megabyte
-        ? `${Math.round(file.size / 1024)} KB`
-        : `${(file.size / megabyte).toFixed(1)} MB`;
-    await openDialog<true>((close) => [
-      el('h2', { class: 'dialog-title' }, 'Report ready'),
-      el('p', { class: 'dialog-message' }, `${plural(pageCount, 'page')} · ${size}
-${file.name}`),
-      el(
-        'div',
-        { class: 'dialog-buttons' },
-        el('button', { class: 'btn btn-plain', onclick: () => close(true) }, 'Close'),
-        el(
-          'button',
-          {
-            class: 'btn',
-            onclick: () =>
-              void shareOrDownload(file).catch((error: unknown) =>
-                showMessage('Could not share the report', error instanceof Error ? error.message : String(error)),
-              ),
-          },
-          willShare(file) ? 'Share report' : 'Save report',
-        ),
-      ),
-    ]);
+    await offerFile({
+      title: 'Report ready',
+      details: `${plural(pageCount, 'page')} · ${fileSize(file)}\n${file.name}`,
+      file,
+      noun: 'report',
+    });
+  }
+
+  // ------------------------------------------------------------- backup
+
+  /**
+   * Pack the whole project into one backup file and hand it to the share
+   * sheet (on a laptop: download it).
+   */
+  async function backUpProject(): Promise<void> {
+    const busy = showBusy('Backing up…');
+    let backup: { file: File; exportedAt: number };
+    try {
+      // Like the report, the backup code (and the JSZip library) is loaded only when needed.
+      const { exportBackup } = await import('../backup/backup');
+      backup = await exportBackup(projectId, busy.setText);
+    } catch (error) {
+      busy.close();
+      await showMessage('Could not make the backup', describeError(error));
+      return;
+    }
+    busy.close();
+
+    // Go straight to the share sheet. If making the file took so long that
+    // the phone no longer accepts the original tap, ask for one more tap.
+    let saved = false;
+    try {
+      const outcome = await shareOrDownload(backup.file);
+      saved =
+        outcome === 'not-allowed'
+          ? await offerFile({
+              title: 'Backup ready',
+              details: `${fileSize(backup.file)}\n${backup.file.name}`,
+              file: backup.file,
+              noun: 'backup',
+            })
+          : outcome === 'done';
+    } catch (error) {
+      await showMessage('Could not share the backup', describeError(error));
+    }
+
+    if (saved) {
+      await markBackedUp(projectId, backup.exportedAt);
+      showToast(willShare(backup.file) ? 'Backup shared' : 'Backup saved to Downloads');
+    } else {
+      showToast('The backup was not saved');
+    }
+    await refresh();
   }
 
   // -------------------------------------------------------------- menus
@@ -327,12 +380,15 @@ ${file.name}`),
     await refresh();
   }
 
-  /** The "More" menu in the title bar: rename or delete the whole project. */
+  /** The "More" menu in the title bar: back up, rename or delete the whole project. */
   async function projectMenu(project: Project, planCount: number): Promise<void> {
     const choice = await chooseAction(project.name, [
+      { label: 'Back up project', value: 'backup' as const },
       { label: 'Rename project', value: 'rename' as const },
       { label: 'Delete project', value: 'delete' as const, danger: true },
     ]);
+
+    if (choice === 'backup') await backUpProject();
 
     if (choice === 'rename') {
       const name = await askText({ title: 'Rename project', value: project.name, okLabel: 'Save' });
@@ -342,11 +398,15 @@ ${file.name}`),
 
     if (choice === 'delete') {
       const pinCount = await countPinsInProject(project.id);
+      // Say so if deleting would lose work that is in no backup.
+      const notBackedUp =
+        planCount > 0 && (project.lastBackupAt === null || project.updatedAt > project.lastBackupAt);
       const confirmed = await askConfirm({
         title: `Delete "${project.name}"?`,
         message:
           `This removes its ${plural(planCount, 'plan')}, ${plural(pinCount, 'pin')} ` +
-          'and all photos from this phone. This cannot be undone.',
+          'and all photos from this phone. This cannot be undone.' +
+          (notBackedUp ? '\n\nIts latest changes are NOT in any backup.' : ''),
         okLabel: 'Delete project',
         danger: true,
       });

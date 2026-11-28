@@ -24,9 +24,9 @@ import {
 import type { Photo, Pin, Plan } from '../db/schema';
 import { getPlanPdf, getProject, listPhotos, listPins, listPlans } from '../db/repo';
 import { canvasToJpeg, freeCanvas } from '../util/canvas';
-import { formatDateTime } from '../util/dates';
+import { formatDateTime, formatIsoDate } from '../util/dates';
 import { shrinkJpeg } from '../util/photos';
-import { plural } from '../util/text';
+import { plural, safeFileName } from '../util/text';
 import { closePdf, drawPagePart, openPdf } from '../viewer/pdfRender';
 
 // ---- Page layout, in points ---------------------------------------------------
@@ -462,7 +462,7 @@ async function assembleReport(
   return {
     bytes: await report.save(),
     pageCount: pages.length,
-    fileName: `${fileNameFrom(project.name)} - SitePin report ${isoDate(madeAt)}.pdf`,
+    fileName: `${safeFileName(project.name)} - SitePin report ${formatIsoDate(madeAt)}.pdf`,
   };
 }
 
@@ -494,16 +494,4 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
   }
   if (line) lines.push(line);
   return lines;
-}
-
-/** Remove characters that are not allowed in file names. */
-function fileNameFrom(name: string): string {
-  return name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Project';
-}
-
-/** e.g. "2026-11-28", in the phone's own time zone. */
-function isoDate(ms: number): string {
-  const date = new Date(ms);
-  const twoDigits = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
 }

@@ -21,3 +21,10 @@ export function formatDateTime(ms: number): string {
     hour12: false,
   });
 }
+
+/** e.g. "2026-11-28" (used in file names, where it sorts nicely). */
+export function formatIsoDate(ms: number): string {
+  const date = new Date(ms);
+  const twoDigits = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+}

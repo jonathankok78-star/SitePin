@@ -9,3 +9,8 @@ export function plural(count: number, word: string): string {
 export function withoutPdfExtension(fileName: string): string {
   return fileName.replace(/\.pdf$/i, '');
 }
+
+/** Make text safe to use in a file name: characters that are not allowed there become spaces. */
+export function safeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'file';
+}

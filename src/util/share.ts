@@ -14,19 +14,23 @@ export function willShare(file: File): boolean {
 }
 
 /**
- * Share the file (phone) or download it (laptop).
- * Finishes when the share sheet has closed; closing it without choosing
- * anything is not an error.
+ * Share the file (phone) or download it (laptop). The answer says what happened:
+ *   'done'        it was shared or downloaded
+ *   'cancelled'   the share sheet was closed without choosing anything
+ *   'not-allowed' the phone refused, because too long had passed since the
+ *                 tap that started it - ask for another tap and try again
  */
-export async function shareOrDownload(file: File): Promise<void> {
+export async function shareOrDownload(file: File): Promise<'done' | 'cancelled' | 'not-allowed'> {
   if (willShare(file)) {
     try {
       await navigator.share({ files: [file] });
+      return 'done';
     } catch (error) {
-      // "AbortError" just means the share sheet was closed without sharing.
-      if (!(error instanceof Error && error.name === 'AbortError')) throw error;
+      const reason = error instanceof Error ? error.name : '';
+      if (reason === 'AbortError') return 'cancelled';
+      if (reason === 'NotAllowedError') return 'not-allowed';
+      throw error;
     }
-    return;
   }
 
   // Download: make a temporary link to the file and "click" it.
@@ -37,4 +41,5 @@ export async function shareOrDownload(file: File): Promise<void> {
   link.click();
   // Give the browser a minute to start the download before forgetting the address.
   window.setTimeout(() => URL.revokeObjectURL(address), 60_000);
+  return 'done';
 }

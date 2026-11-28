@@ -3,7 +3,7 @@
 // and packs it into a small set of files for the phone ("npm run build").
 
 import { cpSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // PDF.js needs some extra data files at run time: fonts for PDFs that do not
@@ -18,6 +18,33 @@ for (const folder of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
     filter: (path) => !path.toLowerCase().includes('quickjs'),
   });
 }
+
+// The "privacy lock". This is a rule that the browser itself enforces on the
+// finished app (its technical name is a Content Security Policy). It says the
+// app may only load things from, and talk to, its OWN address ('self') or data
+// already on the phone (blob: and data:). So even if a library SitePin uses
+// wanted to send something to another website, the browser would refuse.
+// It is added to the built app only, not to laptop test mode ("npm run dev").
+const PRIVACY_LOCK = [
+  "default-src 'self' blob: data:",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self' blob: data:",
+  "form-action 'none'",
+  "base-uri 'self'",
+].join('; ');
+
+const privacyLock: Plugin = {
+  name: 'sitepin-privacy-lock',
+  apply: 'build',
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: PRIVACY_LOCK },
+      injectTo: 'head-prepend',
+    },
+  ],
+};
 
 export default defineConfig({
   // Note: the web address prefix (e.g. /SitePin/ on GitHub Pages) is NOT set here.
@@ -36,6 +63,8 @@ export default defineConfig({
   },
 
   plugins: [
+    privacyLock,
+
     // vite-plugin-pwa does two jobs at build time:
     //  1. writes the "web app manifest" (name, icon, colours) used by Add to Home Screen
     //  2. generates the service worker - the small background script that saves

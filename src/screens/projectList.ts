@@ -1,11 +1,13 @@
-// Home screen: the list of projects.
+// Home screen: the list of projects, and restoring a project from a backup file.
 
 import { el } from '../util/dom';
 import { plural } from '../util/text';
 import { formatDate } from '../util/dates';
 import { navigate } from '../router';
 import { header } from '../ui/header';
-import { askText } from '../ui/dialogs';
+import { askText, showMessage } from '../ui/dialogs';
+import { showBusy } from '../ui/feedback';
+import { describeError } from '../util/errors';
 import { createProject, listProjects, type ProjectSummary } from '../db/repo';
 
 export function projectListScreen(): HTMLElement {
@@ -23,6 +25,47 @@ export function projectListScreen(): HTMLElement {
     navigate(`/project/${projectId}`);
   }
 
+  /**
+   * The "Import backup" button. Like "Add plan PDF" it is a file chooser
+   * dressed up as a button: tapping it opens the Files app to pick a backup.
+   */
+  function importButton(): HTMLElement {
+    const fileInput = el('input', {
+      class: 'visually-hidden',
+      type: 'file',
+      accept: '.zip,application/zip,application/x-zip-compressed',
+      onchange: () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = ''; // so the same file can be chosen again later
+        if (file) void restoreBackup(file);
+      },
+    });
+    return el('label', { class: 'btn btn-navy' }, 'Import backup', fileInput);
+  }
+
+  /** Create a new project from a backup file, then open it. */
+  async function restoreBackup(file: File): Promise<void> {
+    const busy = showBusy('Opening the backup…');
+    let restored;
+    try {
+      const { importBackup } = await import('../backup/backup');
+      restored = await importBackup(file, busy.setText);
+    } catch (error) {
+      busy.close();
+      await showMessage('Could not restore the backup', describeError(error));
+      await refresh();
+      return;
+    }
+    busy.close();
+
+    await showMessage(
+      'Backup restored',
+      `"${restored.projectName}" is back, with ${plural(restored.planCount, 'plan')}, ` +
+        `${plural(restored.pinCount, 'pin')} and ${plural(restored.photoCount, 'photo')}.`,
+    );
+    navigate(`/project/${restored.projectId}`);
+  }
+
   /** Load the projects from the database and draw the list. */
   async function refresh(): Promise<void> {
     const projects = await listProjects();
@@ -34,6 +77,7 @@ export function projectListScreen(): HTMLElement {
           { class: 'empty' },
           el('p', { class: 'empty-title' }, 'No projects yet'),
           el('p', {}, 'Create one project for each inspection job, then add its floor plan PDFs.'),
+          el('p', { class: 'empty-extra' }, 'To bring a project back from a backup file, tap Import backup.'),
         ),
       );
       return;
@@ -54,8 +98,9 @@ export function projectListScreen(): HTMLElement {
     main,
     el(
       'div',
-      { class: 'bottom-bar' },
-      el('button', { class: 'btn btn-wide', onclick: () => void newProject() }, 'New project'),
+      { class: 'bottom-bar bottom-bar-two' },
+      el('button', { class: 'btn', onclick: () => void newProject() }, 'New project'),
+      importButton(),
     ),
   );
 }

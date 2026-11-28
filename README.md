@@ -14,8 +14,8 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | 3 | Pins and camera | Done |
 | 4 | Pin details (edit, move, delete) | Done |
 | 5 | PDF report | Done |
-| 6 | Backup, restore, storage protection | Next |
-| 7 | Field test fixes | |
+| 6 | Backup, restore, storage protection | Done |
+| 7 | Field test fixes | Next |
 
 ## Running it on the laptop
 
@@ -57,7 +57,20 @@ On the iPhone:
 
 When a newer version has been published, the app shows a "New version ready — Update" bar the next time it is opened with signal.
 
-**Important:** the app's data is tied to the Home Screen icon. Deleting the icon deletes all projects and photos on the phone. Export a backup first (available from Stage 6).
+**Important:** the app's data is tied to the Home Screen icon. Deleting the icon deletes all projects and photos on the phone. Back the projects up first (see below).
+
+## Backups
+
+Everything is stored only on the phone, so a backup is the only copy anywhere else.
+
+- **Make a backup:** open a project and tap **Back up now**. The whole project (plans, pins, notes, photos) is packed into one `.zip` file and the share sheet opens. Save it to iCloud Drive (Save to Files) or email it to yourself.
+- **Restore a backup:** on the list of projects tap **Import backup** and choose the file. This always creates a new project; nothing already on the phone is changed. It also works on a different phone.
+- The project screen shows when the last backup was made, and whether anything has changed since.
+- A backup is an ordinary zip file. Opened on a computer, its `photos` folder holds every photo named by pin number, and its `plans` folder holds the original PDFs.
+
+## Privacy
+
+No accounts, no servers, no analytics, no tracking. The built app also carries a "privacy lock" (a Content Security Policy, set in [vite.config.ts](vite.config.ts)): the browser refuses to let the app load anything from, or send anything to, any address other than its own. The app's own address is used only to fetch updates of the app itself.
 
 ## What the files are
 
@@ -75,6 +88,7 @@ When a newer version has been published, the app shows a "New version ready — 
 | `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, tap, double-tap, long-press) |
 | `src/util/photos.ts` | Shrinks each camera photo before it is saved |
 | `src/report/buildReport.ts` | Builds the PDF report: plan pages with pins, then photo pages |
+| `src/backup/backup.ts` | Packs a project into a backup zip file, and restores one |
 | `src/util/share.ts` | Opens the iPhone share sheet for a finished file (or downloads it on a laptop) |
 | `src/ui/` | Shared parts: title bar, dialogs, "please wait" overlay |
 | `src/util/` | Small shared helpers |
@@ -94,4 +108,5 @@ When a newer version has been published, the app shows a "New version ready — 
 | vite-plugin-pwa (with Workbox) | Generates the offline service worker and the Home Screen manifest |
 | Dexie | Stores projects, plans and photos in the phone's built-in database (IndexedDB) |
 | PDF.js (pdfjs-dist) | Reads and draws the floor plan PDFs (the "legacy" build, which also runs on older iPhones) |
+| JSZip | Packs a project's plans and photos into one backup `.zip` file, and reads it back |
 | pdf-lib | Writes the PDF report. It can place a page of the original drawing straight into the report, so plans stay sharp |

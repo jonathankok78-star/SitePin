@@ -69,9 +69,39 @@ export function aboutScreen(): HTMLElement {
       // Only show the install steps when running in a normal Safari tab.
       !installed && installHelp(),
       el(
-        'p',
-        { class: 'footnote' },
-        'All data stays on this phone. No accounts, no servers, no tracking.',
+        'section',
+        { class: 'card' },
+        el('h2', {}, 'Keeping your data safe'),
+        el(
+          'ul',
+          { class: 'steps' },
+          el(
+            'li',
+            {},
+            'Projects, plans and photos are stored only on this phone, inside the SitePin Home Screen icon. Removing the icon deletes them.',
+          ),
+          el(
+            'li',
+            {},
+            'To keep a copy, open a project and tap "Back up now". Save the file to iCloud Drive or email it to yourself.',
+          ),
+          el(
+            'li',
+            {},
+            'To bring a project back, or move it to another phone, tap "Import backup" on the list of projects.',
+          ),
+        ),
+      ),
+      el(
+        'section',
+        { class: 'card' },
+        el('h2', {}, 'Privacy'),
+        el(
+          'p',
+          { class: 'card-text' },
+          'No accounts, no servers, no analytics, no tracking. SitePin is set up so that it cannot ' +
+            'contact any website other than its own address, which it uses only to fetch updates of the app itself.',
+        ),
       ),
     ),
   );
