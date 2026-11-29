@@ -3,8 +3,8 @@
 // Data lives in IndexedDB (the browser's built-in on-device database).
 // Dexie is a small library that makes IndexedDB pleasant to use.
 //
-// There are five tables. All five are defined now, even though pins and
-// photos are only used from Stage 3, so the database never needs restructuring.
+// There are five tables: projects, the imported PDFs, plans (one per PDF
+// page), pins and photos.
 //
 // Conventions:
 //  - every row has a numeric "id" that the database assigns automatically
@@ -28,6 +28,12 @@ export interface Project {
    * reused; only a pin cancelled straight after being dropped hands its number back.
    */
   nextPinNumber: number;
+  /**
+   * Photo labels look like "1.5": a prefix, a dot, and a number that runs up
+   * by itself. This remembers, for each prefix used in the project, the
+   * highest number given out so far - e.g. { "1": 12, "R": 3 }.
+   */
+  labelCounters: Record<string, number>;
 }
 
 /** One imported PDF file, kept exactly as it was imported. */
@@ -62,9 +68,14 @@ export interface Plan {
   heightPt: number;
   /** Small JPEG preview picture for lists. */
   thumb: ArrayBuffer;
+  /**
+   * The prefix for labelling new photos on this plan, usually the floor
+   * level ("1", "2", "R"...). Empty = photo labelling is not switched on.
+   */
+  labelPrefix: string;
 }
 
-/** One numbered pin on a plan. (Used from Stage 3.) */
+/** One numbered pin on a plan. */
 export interface Pin {
   id: number;
   projectId: number;
@@ -79,11 +90,17 @@ export interface Pin {
   x: number;
   y: number;
   note: string;
+  /**
+   * The labels of this pin's photos, in order, e.g. ["1.5", "1.6"]. Kept
+   * here (as well as on each photo) so the plan can show them without
+   * loading the photos themselves.
+   */
+  photoLabels: string[];
   createdAt: number;
   updatedAt: number;
 }
 
-/** One photo belonging to a pin. (Used from Stage 3.) */
+/** One photo belonging to a pin. */
 export interface Photo {
   id: number;
   projectId: number;
@@ -96,6 +113,8 @@ export interface Photo {
   height: number;
   takenAt: number;
   sortOrder: number;
+  /** The photo's label, e.g. "1.5". Empty or missing = not labelled. */
+  label?: string;
 }
 
 // "EntityTable<Project, 'id'>" means: a table of Projects whose key is "id",
@@ -111,10 +130,28 @@ export const db = new Dexie('sitepin') as Dexie & {
 // Only the fields we SEARCH or SORT by are listed here ("indexes").
 // "++id" = auto-numbered key. All other fields are still saved.
 // "[projectId+sortOrder]" lets us fetch a project's plans already in order.
-db.version(1).stores({
+const TABLES = {
   projects: '++id, updatedAt',
   planFiles: '++id, projectId',
   plans: '++id, projectId, planFileId, [projectId+sortOrder]',
   pins: '++id, projectId, planId',
   photos: '++id, projectId, pinId',
-});
+};
+db.version(1).stores(TABLES);
+
+// Version 2 added photo labels. The tables are the same; projects, plans and
+// pins saved by the earlier version are simply given the new (empty) fields.
+// This runs once on each phone, the first time the updated app opens.
+db.version(2)
+  .stores(TABLES)
+  .upgrade(async (old) => {
+    await old.table('projects').toCollection().modify((project) => {
+      project.labelCounters ??= {};
+    });
+    await old.table('plans').toCollection().modify((plan) => {
+      plan.labelPrefix ??= '';
+    });
+    await old.table('pins').toCollection().modify((pin) => {
+      pin.photoLabels ??= [];
+    });
+  });

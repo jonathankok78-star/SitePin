@@ -322,6 +322,27 @@ label {
   pointer-events: none; /* touches go to the surface underneath, not the picture */
 }
 
+/* Button in the bottom-left corner of the plan showing the next photo label
+   ("Next: 1.7"); tapping it opens the label settings */
+.viewer-labels {
+  position: absolute;
+  left: calc(var(--safe-left) + 12px);
+  bottom: calc(var(--safe-bottom) + 12px);
+  z-index: 1;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 22px;
+  background: rgba(22, 50, 79, 0.92);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+.viewer-labels:active {
+  opacity: 0.7;
+}
+
 /* "Fit" button floating over the bottom-right corner of the plan */
 .viewer-fit {
   position: absolute;
@@ -423,6 +444,56 @@ label {
 
 .pin-number-small {
   font-size: 11px; /* three-digit numbers */
+}
+
+/* A pin whose photos have labels ("1.5") shows them on a tag instead: a
+   small box above the spot, with a pointer down to it. The tag grows as
+   wide as its text. */
+.pin-body-tag {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0; /* grow from the spot itself */
+}
+
+.pin-tag {
+  position: absolute;
+  left: 0;
+  bottom: 7px;
+  transform: translateX(-50%); /* centred over the spot */
+  min-width: 30px;
+  padding: 2px 6px;
+  border: 2px solid #fff;
+  border-radius: 7px;
+  background: var(--orange);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* The pointer: a small triangle under the middle of the tag */
+.pin-tag::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-bottom: none;
+  border-top-color: var(--orange);
+}
+
+.pin-moving .pin-tag {
+  background: var(--navy);
+}
+
+.pin-moving .pin-tag::after {
+  border-top-color: var(--navy);
 }
 
 /* A pin that was just dropped "pops" up from its tip, so it is clear the long-press registered */
@@ -602,6 +673,7 @@ label {
 
 /* One photo preview. It is a button: tapping it opens the photo full size. */
 .photo-thumb {
+  position: relative;
   flex: none;
   width: 76px;
   height: 76px;
@@ -617,6 +689,20 @@ label {
   width: 100%;
   height: 100%;
   object-fit: cover; /* fill the square, cropping the edges */
+}
+
+/* The photo's label ("1.5") across the bottom of its preview */
+.photo-thumb-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 1px 0 2px;
+  background: rgba(22, 50, 79, 0.82);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
 }
 
 /* Title of the pin sheet with the "More" button beside it */
@@ -680,6 +766,29 @@ label {
 
 .card-text {
   margin: 8px 0 10px;
+}
+
+/* A line of extra information inside a dialog, e.g. "Next photo: 1.7" */
+.dialog-info {
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+
+.dialog-info-quiet {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* A text-only button inside a dialog, for a less common action */
+.dialog-link {
+  display: block;
+  margin: 14px auto 0;
+  min-height: 36px;
+  border: none;
+  background: none;
+  color: var(--red);
+  font-size: 16px;
 }
 
 /* A small button at the bottom of a card */

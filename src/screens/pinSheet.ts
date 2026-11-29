@@ -13,6 +13,7 @@ import { plural } from '../util/text';
 import { formatDateTime } from '../util/dates';
 import { jpegUrl } from '../util/objectUrls';
 import { describeError } from '../util/errors';
+import { summariseLabels } from '../util/labels';
 import { preparePhoto } from '../util/photos';
 import { askConfirm, chooseAction, openDialog, showMessage } from '../ui/dialogs';
 import type { Photo, Pin } from '../db/schema';
@@ -101,6 +102,17 @@ export function openPinSheet(options: {
     cameraLabelText.textContent = photos.length > 0 ? 'Take another photo' : 'Take photo';
   }
 
+  /**
+   * The sheet's title: the labels of the pin's photos ("1.5-1.7") when they
+   * have labels, otherwise "Pin 3".
+   */
+  let pinNumber: number | null = null;
+  function updateTitle(): void {
+    const labels = photos.map((photo) => photo.label ?? '').filter((label) => label !== '');
+    if (labels.length > 0) title.textContent = `Photo ${summariseLabels(labels)}`;
+    else title.textContent = pinNumber === null ? 'New pin' : `Pin ${pinNumber}`;
+  }
+
   /** Add a photo's preview to the strip. Tapping it opens the photo full size. */
   function showPhoto(photo: Photo): void {
     photos.push(photo);
@@ -109,16 +121,19 @@ export function openPinSheet(options: {
       {
         class: 'photo-thumb',
         type: 'button',
-        'aria-label': 'View photo',
+        'aria-label': photo.label ? `View photo ${photo.label}` : 'View photo',
         onclick: () => void viewPhoto(photo),
       },
       el('img', { src: jpegUrl(photo.thumb), alt: '' }),
+      // The photo's label, if it has one, across the bottom of the preview.
+      photo.label && el('span', { class: 'photo-thumb-label' }, photo.label),
     );
     previews.set(photo.id, preview);
     noPhotosYet.remove();
     photoStrip.append(preview);
     photoStrip.scrollLeft = photoStrip.scrollWidth; // keep the newest in view
     updateCameraLabel();
+    updateTitle();
     cancelButton?.remove(); // a pin with a photo is no longer "just dropped by mistake"
   }
 
@@ -135,6 +150,7 @@ export function openPinSheet(options: {
         previews.delete(deleted.id);
         if (photos.length === 0) photoStrip.append(noPhotosYet);
         updateCameraLabel();
+        updateTitle();
       },
     });
   }
@@ -165,7 +181,8 @@ export function openPinSheet(options: {
   // Fill in the pin's number, time, note and existing photos once it is known.
   void options.pin
     .then(async (pin) => {
-      title.textContent = `Pin ${pin.number}`;
+      pinNumber = pin.number;
+      updateTitle();
       details.textContent = `${options.planName} · ${formatDateTime(pin.createdAt)}`;
       if (pin.note) noteInput.value = pin.note;
       for (const photo of await listPhotos(pin.id)) showPhoto(photo);

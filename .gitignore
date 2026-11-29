@@ -16,3 +16,6 @@ Thumbs.db
 
 # Personal Claude settings
 .claude/settings.local.json
+
+# Sample reports from real projects (client material): never publish
+sample report/

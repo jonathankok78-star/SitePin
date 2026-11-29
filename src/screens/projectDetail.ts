@@ -78,7 +78,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
         'div',
         { class: 'bottom-bar bottom-bar-two' },
         addPdfButton(),
-        el('button', { class: 'btn btn-navy', onclick: () => void exportReport() }, 'PDF report'),
+        el('button', { class: 'btn btn-navy', onclick: () => void chooseReport() }, 'Report'),
       ),
     );
   }
@@ -267,8 +267,21 @@ export function projectDetailScreen(projectId: number): HTMLElement {
 
   // ------------------------------------------------------------- report
 
-  /** Build the PDF report, then offer to share it. */
-  async function exportReport(): Promise<void> {
+  /** The "Report" button: ask which kind of report to make. */
+  async function chooseReport(): Promise<void> {
+    const kind = await chooseAction('Make a report', [
+      { label: 'PDF report', value: 'pdf' as const },
+      { label: 'Word report (.docx)', value: 'word' as const },
+    ]);
+    if (kind) await exportReport(kind);
+  }
+
+  /**
+   * Build a report, then offer to share it.
+   *   PDF:  the plans with their pins, then photo pages. Ready to send as it is.
+   *   Word: laid out like an inspection report, for finishing in Microsoft Word.
+   */
+  async function exportReport(kind: 'pdf' | 'word'): Promise<void> {
     if ((await countPinsInProject(projectId)) === 0) {
       await showMessage(
         'Nothing to report yet',
@@ -279,14 +292,21 @@ export function projectDetailScreen(projectId: number): HTMLElement {
 
     const busy = showBusy('Building the report…');
     let file: File;
-    let pageCount: number;
+    let contents: string; // e.g. "6 pages", shown in the "Report ready" dialog
     try {
-      // The report-making code (and the pdf-lib library it uses) is only
-      // loaded at this point, so it does not slow down opening the app.
-      const { buildReport } = await import('../report/buildReport');
-      const report = await buildReport(projectId, busy.setText);
-      file = new File([report.bytes as BlobPart], report.fileName, { type: 'application/pdf' });
-      pageCount = report.pageCount;
+      // The report-making code (and the library it uses) is only loaded at
+      // this point, so it does not slow down opening the app.
+      if (kind === 'pdf') {
+        const { buildReport } = await import('../report/buildReport');
+        const report = await buildReport(projectId, busy.setText);
+        file = new File([report.bytes as BlobPart], report.fileName, { type: 'application/pdf' });
+        contents = plural(report.pageCount, 'page');
+      } else {
+        const { buildWordReport } = await import('../report/buildWordReport');
+        const report = await buildWordReport(projectId, busy.setText);
+        file = report.file;
+        contents = `${plural(report.planCount, 'plan')}, ${plural(report.photoCount, 'photo')}`;
+      }
     } catch (error) {
       busy.close();
       await showMessage('Could not build the report', describeError(error));
@@ -296,7 +316,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
 
     await offerFile({
       title: 'Report ready',
-      details: `${plural(pageCount, 'page')} · ${fileSize(file)}\n${file.name}`,
+      details: `${contents} · ${fileSize(file)}\n${file.name}`,
       file,
       noun: 'report',
     });

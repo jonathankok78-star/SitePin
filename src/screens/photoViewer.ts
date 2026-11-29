@@ -82,8 +82,10 @@ export async function openPhotoViewer(options: {
         addresses.set(photo.id, address);
       }
       picture.src = address;
-      caption.textContent =
-        `${options.title} · Photo ${index + 1} of ${photos.length} · ${formatDateTime(photo.takenAt)}`;
+      // A labelled photo is known by its label; otherwise by its place in the pin.
+      caption.textContent = photo.label
+        ? `Photograph ${photo.label} · ${formatDateTime(photo.takenAt)}`
+        : `${options.title} · Photo ${index + 1} of ${photos.length} · ${formatDateTime(photo.takenAt)}`;
       previous.disabled = index === 0;
       next.disabled = index === photos.length - 1;
       place();

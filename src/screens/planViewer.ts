@@ -1,18 +1,36 @@
 // The plan viewer screen: one plan filling the screen, with zoom and pan,
 // and its numbered pins. Long-press the plan to drop a pin and photograph it;
 // tap a pin to see its photos and note, or to move or delete it.
+// The button in the bottom-left corner sets the plan's photo labels ("1.5").
 
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { el } from '../util/dom';
 import { whenLeavingScreen } from '../router';
 import { header } from '../ui/header';
 import { showMessage } from '../ui/dialogs';
+import { showBusy, showToast } from '../ui/feedback';
+import { makeLabel } from '../util/labels';
+import { plural } from '../util/text';
 import type { Pin } from '../db/schema';
-import { addPin, getPlan, getPlanPdf, listPins, movePin } from '../db/repo';
+import {
+  addPin,
+  countUnlabelledPhotos,
+  getPlan,
+  getPlanPdf,
+  getProject,
+  listPins,
+  movePin,
+  setLabelPrefix,
+} from '../db/repo';
 import { describeError } from '../util/errors';
 import { closePdf, openPdf } from '../viewer/pdfRender';
 import { createPlanView, type PlanView } from '../viewer/planView';
+import { askLabelPrefix } from './labelDialog';
 import { openPinSheet } from './pinSheet';
+
+// Plans for which the "Photo labels" dialog has already been offered since
+// the app was opened, so it does not pop up again every time the plan is viewed.
+const offeredLabels = new Set<number>();
 
 export function planViewerScreen(projectId: number, planId: number): HTMLElement {
   const backTo = `/project/${projectId}`;
@@ -70,6 +88,47 @@ export function planViewerScreen(projectId: number, planId: number): HTMLElement
       if (hasLeft) return;
       drawPins(popId);
       hint.hidden = pins.length > 0; // the hint is only for a plan with no pins yet
+      await updateLabelsButton();
+    }
+
+    // ---- Photo labels ---------------------------------------------------------
+    // The button in the bottom-left corner shows the label the next photo
+    // will get ("Next: 1.7"), or "Photo labels" if labelling is off for this
+    // plan. Tapping it opens the dialog for choosing the prefix.
+
+    let labelPrefix = plan.labelPrefix;
+    const labelsButton = el('button', { class: 'viewer-labels', onclick: () => void changeLabels() }, 'Photo labels');
+
+    async function updateLabelsButton(): Promise<void> {
+      const project = await getProject(projectId);
+      labelsButton.textContent =
+        labelPrefix && project
+          ? `Next: ${makeLabel(labelPrefix, (project.labelCounters[labelPrefix] ?? 0) + 1)}`
+          : 'Photo labels';
+    }
+
+    /** Open the "Photo labels" dialog and apply what was chosen. */
+    async function changeLabels(): Promise<void> {
+      const project = await getProject(projectId);
+      const latestPlan = await getPlan(planId);
+      if (!project || !latestPlan || hasLeft) return;
+
+      const prefix = await askLabelPrefix(latestPlan, project, await countUnlabelledPhotos(planId));
+      if (prefix === null) return; // "Not now"
+
+      // Photos already on the plan are numbered at this point, which can take a moment.
+      const busy = showBusy('Setting photo labels…');
+      try {
+        const numbered = await setLabelPrefix(planId, prefix);
+        labelPrefix = prefix;
+        if (prefix === '') showToast('New photos on this plan will not be labelled');
+        else if (numbered > 0) showToast(`${plural(numbered, 'photo')} labelled`);
+      } catch (error) {
+        void showMessage('Could not set the photo labels', describeError(error));
+      } finally {
+        busy.close();
+      }
+      await refreshPins();
     }
 
     /** Open the sheet for a pin and wait until it is closed. */
@@ -167,13 +226,20 @@ export function planViewerScreen(projectId: number, planId: number): HTMLElement
     view = planView;
     page.replaceChildren(
       header({ title: plan.name, backTo }),
-      el('main', { class: 'viewer' }, surface, hint, fitButton),
+      el('main', { class: 'viewer' }, surface, hint, labelsButton, fitButton),
       // The move bar sits below the plan rather than on top of it, so no
       // part of the plan is ever hidden underneath it.
       moveBar,
     );
     await refreshPins();
     if (hasLeft) return;
+
+    // A plan that is opened with nothing on it yet is about to be inspected:
+    // offer to set its photo labels (once; "Not now" leaves labelling off).
+    if (labelPrefix === '' && pins.length === 0 && !offeredLabels.has(planId)) {
+      offeredLabels.add(planId);
+      void changeLabels();
+    }
 
     // ...then open the PDF itself, which can take a moment for a big drawing.
     try {

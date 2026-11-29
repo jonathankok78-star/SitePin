@@ -15,11 +15,16 @@ import JSZip from 'jszip';
 import { db } from '../db/schema';
 import { deleteProject } from '../db/repo';
 import { formatDateTime, formatIsoDate } from '../util/dates';
+import { splitLabel } from '../util/labels';
 import { safeFileName } from '../util/text';
 
 /** Written into backup.json so a restore can check it is reading the right kind of file. */
 const FORMAT = 'sitepin-backup';
-const VERSION = 1;
+/**
+ * Version 2 added photo labels ("1.5"). Version 1 backups can still be
+ * restored: their photos simply have no labels.
+ */
+const VERSION = 2;
 
 // ---- What backup.json looks like ---------------------------------------------
 // The "id" numbers are the ones the rows had on the phone that made the
@@ -42,6 +47,7 @@ interface BackupContents {
     widthPt: number;
     heightPt: number;
     preview: string;
+    labelPrefix?: string;
   }>;
   pins: Array<{
     id: number;
@@ -61,6 +67,7 @@ interface BackupContents {
     sortOrder: number;
     file: string;
     preview: string;
+    label?: string;
   }>;
 }
 
@@ -123,6 +130,7 @@ export async function exportBackup(
       widthPt: plan.widthPt,
       heightPt: plan.heightPt,
       preview,
+      labelPrefix: plan.labelPrefix,
     });
   });
 
@@ -165,6 +173,7 @@ export async function exportBackup(
       sortOrder: photo.sortOrder,
       file,
       preview,
+      label: photo.label ?? '',
     });
   }
 
@@ -245,6 +254,7 @@ export async function importBackup(
     // The restored project is exactly what the backup holds, so it counts as backed up.
     lastBackupAt: Number(contents.exportedAt) || null,
     nextPinNumber: 1,
+    labelCounters: {},
   });
 
   try {
@@ -281,6 +291,7 @@ export async function importBackup(
         widthPt: Number(plan.widthPt),
         heightPt: Number(plan.heightPt),
         thumb: await read(plan.preview),
+        labelPrefix: String(plan.labelPrefix ?? ''),
       });
       newPlanIds.set(plan.id, id);
     }
@@ -299,6 +310,7 @@ export async function importBackup(
         x: Math.min(Math.max(Number(pin.x) || 0, 0), 1),
         y: Math.min(Math.max(Number(pin.y) || 0, 0), 1),
         note: String(pin.note ?? ''),
+        photoLabels: [], // filled in below, as the photos are restored
         createdAt: Number(pin.createdAt) || now,
         updatedAt: Number(pin.updatedAt) || now,
       });
@@ -307,6 +319,10 @@ export async function importBackup(
 
     let photoCount = 0;
     const photos = contents.photos ?? [];
+    // Photo labels, gathered as the photos are restored: each pin's list of
+    // labels, and the highest number used for each prefix.
+    const labelsOfPin = new Map<number, string[]>();
+    const labelCounters: Record<string, number> = {};
     for (const [index, photo] of photos.entries()) {
       onProgress(`Restoring photo ${index + 1} of ${photos.length}…`);
       const pinId = newPinIds.get(photo.pinId);
@@ -320,14 +336,23 @@ export async function importBackup(
         height: Number(photo.height),
         takenAt: Number(photo.takenAt) || now,
         sortOrder: Number(photo.sortOrder) || 0,
+        label: String(photo.label ?? ''),
       });
       photoCount++;
+
+      const parts = splitLabel(String(photo.label ?? ''));
+      if (parts) {
+        labelsOfPin.set(pinId, [...(labelsOfPin.get(pinId) ?? []), String(photo.label)]);
+        labelCounters[parts.prefix] = Math.max(labelCounters[parts.prefix] ?? 0, parts.number);
+      }
     }
+    for (const [pinId, labels] of labelsOfPin) await db.pins.update(pinId, { photoLabels: labels });
 
     // Finished: give the project its real name and the right next pin number.
     await db.projects.update(projectId, {
       name: projectName,
       nextPinNumber: Math.max(Number(contents.project.nextPinNumber) || 1, highestPinNumber + 1),
+      labelCounters,
     });
 
     return {

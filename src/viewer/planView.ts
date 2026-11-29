@@ -26,6 +26,7 @@ import { jpegUrl } from '../util/objectUrls';
 import type { Pin, Plan } from '../db/schema';
 import { attachGestures } from './gestures';
 import { freeCanvas } from '../util/canvas';
+import { pinCaption } from '../util/labels';
 import { drawPagePart, type PageDrawing } from './pdfRender';
 import { boundedPosition } from './zoomMath';
 
@@ -39,10 +40,8 @@ const SHARP_MAX_PIXELS = 6_000_000;
 const MAX_CANVAS_SIDE = 4096;
 /** Fastest the plan may slide after a flick, in pixels per millisecond. */
 const MAX_FLICK_SPEED = 3;
-/** A tap this close to the middle of a pin's head counts as a tap on the pin, in pixels. */
-const PIN_TAP_DISTANCE = 24;
-/** How far above its exact spot the middle of a pin's round head is, in pixels (see styles.css). */
-const PIN_HEAD_HEIGHT = 21;
+/** A tap this close to a pin's marker still counts as a tap on the pin, in pixels. */
+const PIN_TAP_SLACK = 10;
 /** How long to wait after a gesture before redrawing sharply, in milliseconds. */
 const SHARPEN_DELAY = 150;
 
@@ -189,13 +188,27 @@ export function createPlanView(
     };
   }
 
-  /** The pin whose head is under a screen point, if any (the nearest, if pins overlap). */
+  /** The pin whose marker is under a screen point, if any (the nearest, if several are close). */
   function pinAt(screenX: number, screenY: number): Pin | null {
+    // Markers come in different shapes and widths, so ask the browser where
+    // each one's visible part actually is on screen.
+    const surfaceBox = surface.getBoundingClientRect();
+    const tapX = surfaceBox.left + screenX;
+    const tapY = surfaceBox.top + screenY;
+
     let nearest: Pin | null = null;
-    let nearestDistance = PIN_TAP_DISTANCE;
-    for (const { pin } of markers) {
-      const { left, top } = screenPosition(pin);
-      const away = Math.hypot(screenX - left, screenY - (top - PIN_HEAD_HEIGHT));
+    let nearestDistance = Infinity;
+    for (const { pin, element } of markers) {
+      const box = element.querySelector('.pin-head, .pin-tag')?.getBoundingClientRect();
+      if (!box) continue;
+      // How far outside the marker the tap is (0 if inside it)...
+      const outside = Math.hypot(
+        Math.max(box.left - tapX, 0, tapX - box.right),
+        Math.max(box.top - tapY, 0, tapY - box.bottom),
+      );
+      if (outside > PIN_TAP_SLACK) continue;
+      // ...and among those close enough, the one whose middle is nearest wins.
+      const away = Math.hypot(tapX - (box.left + box.right) / 2, tapY - (box.top + box.bottom) / 2);
       if (away < nearestDistance) {
         nearest = pin;
         nearestDistance = away;
@@ -583,12 +596,21 @@ export function createPlanView(
         element: el(
           'div',
           { class: styleOf(pin) },
-          el(
-            'div',
-            { class: 'pin-body' },
-            el('div', { class: 'pin-head' }),
-            el('span', { class: pin.number > 99 ? 'pin-number pin-number-small' : 'pin-number' }, String(pin.number)),
-          ),
+          pin.photoLabels.length > 0
+            ? // A pin whose photos are labelled shows the labels on a little
+              // tag (as wide as it needs to be), e.g. "1.5" or "1.5-1.7".
+              el('div', { class: 'pin-body pin-body-tag' }, el('span', { class: 'pin-tag' }, pinCaption(pin)))
+            : // Otherwise: the round-headed pin with its pin number.
+              el(
+                'div',
+                { class: 'pin-body' },
+                el('div', { class: 'pin-head' }),
+                el(
+                  'span',
+                  { class: pin.number > 99 ? 'pin-number pin-number-small' : 'pin-number' },
+                  String(pin.number),
+                ),
+              ),
         ),
       }));
       pinLayer.replaceChildren(...markers.map((marker) => marker.element));

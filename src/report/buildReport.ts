@@ -32,11 +32,11 @@ import {
 } from 'pdf-lib';
 import type { Photo, Pin, Plan } from '../db/schema';
 import { getPlanPdf, getProject, listPhotos, listPins, listPlans } from '../db/repo';
-import { canvasToJpeg, freeCanvas } from '../util/canvas';
 import { formatDateTime, formatIsoDate } from '../util/dates';
+import { pinCaption } from '../util/labels';
 import { shrinkJpeg } from '../util/photos';
 import { plural, safeFileName } from '../util/text';
-import { closePdf, drawPagePart, openPdf } from '../viewer/pdfRender';
+import { pictureOfPlan } from './planPicture';
 
 // ---- Page layout, in points ---------------------------------------------------
 
@@ -201,29 +201,8 @@ async function assembleReport(
     };
   }
 
-  /** Fallback: draw the plan to a picture with PDF.js (the engine the viewer uses). */
-  async function pictureOfPlan(plan: Plan) {
-    const data = await getPlanPdf(plan);
-    if (!data) throw new Error('The PDF for this plan is missing from the phone.');
-    const pdf = await openPdf(data);
-    try {
-      const pixelsPerPoint = 3000 / Math.max(plan.widthPt, plan.heightPt);
-      const drawing = drawPagePart(
-        await pdf.getPage(plan.pageIndex + 1),
-        pixelsPerPoint,
-        0,
-        0,
-        Math.round(plan.widthPt * pixelsPerPoint),
-        Math.round(plan.heightPt * pixelsPerPoint),
-      );
-      if (!(await drawing.done)) throw new Error(`The plan "${plan.name}" could not be drawn.`);
-      const jpeg = await canvasToJpeg(drawing.canvas, 0.85);
-      freeCanvas(drawing.canvas);
-      return await report.embedJpg(jpeg);
-    } finally {
-      await closePdf(pdf);
-    }
-  }
+  /** A picture of the plan as the plan viewer shows it, ready to place in the report. */
+  const planImage = async (plan: Plan) => report.embedJpg((await pictureOfPlan(plan, 3000, 0.85)).jpeg);
 
   /** Add the A4 landscape page showing a plan with its pins. */
   async function addPlanPage(plan: Plan, pins: Pin[]): Promise<void> {
@@ -259,7 +238,7 @@ async function assembleReport(
     const bottom = areaBottom + (areaHeight - height) / 2;
 
     if (asPicture.has(plan.id)) {
-      page.drawImage(await pictureOfPlan(plan), { x: left, y: bottom, width, height });
+      page.drawImage(await planImage(plan), { x: left, y: bottom, width, height });
     } else {
       let original;
       try {
@@ -270,7 +249,7 @@ async function assembleReport(
         throw new PlanNotReusable(plan.id);
       }
       if (original === 'use a picture') {
-        page.drawImage(await pictureOfPlan(plan), { x: left, y: bottom, width, height });
+        page.drawImage(await planImage(plan), { x: left, y: bottom, width, height });
       } else {
         page.drawPage(original.page, {
           x: left,
@@ -285,15 +264,36 @@ async function assembleReport(
     // The pins. A pin's x/y are fractions of the page measured from the
     // top-left corner, so "y" has to be flipped for the PDF's bottom-up counting.
     for (const pin of pins) {
-      drawMarker(page, left + pin.x * width, bottom + (1 - pin.y) * height, pin.number);
+      drawMarker(page, left + pin.x * width, bottom + (1 - pin.y) * height, clean(pinCaption(pin)));
     }
   }
 
   /**
-   * Draw a pin marker whose tip is at (x, y): an orange teardrop with the
-   * pin's number in it, like the pins on screen.
+   * Draw a pin marker whose tip is at (x, y), like the pins on screen: an
+   * orange teardrop for a short caption (a pin number), or a tag - a box with
+   * a pointer - for a longer one (photo labels such as "1.5-1.7").
    */
-  function drawMarker(page: PDFPage, x: number, y: number, number: number): void {
+  function drawMarker(page: PDFPage, x: number, y: number, label: string): void {
+    if (label.length > 3) {
+      const size = 8;
+      const tagWidth = bold.widthOfTextAtSize(label, size) + 8;
+      const tagHeight = 13;
+      // The pointer: a small triangle from the spot up to the box. (An "SVG
+      // path" is a list of drawing moves; here y counts downwards.)
+      page.drawSvgPath('M 0 0 L -4 -6 L 4 -6 Z', { x, y, color: ORANGE });
+      page.drawRectangle({
+        x: x - tagWidth / 2,
+        y: y + 5.5,
+        width: tagWidth,
+        height: tagHeight,
+        color: ORANGE,
+        borderColor: WHITE,
+        borderWidth: 0.8,
+      });
+      page.drawText(label, { x: x - tagWidth / 2 + 4, y: y + 5.5 + 3.6, size, font: bold, color: WHITE });
+      return;
+    }
+
     // The outline is written as an "SVG path": start at the tip (0,0), a
     // straight line up to the left of the head, an arc over the top, and close.
     page.drawSvgPath('M 0 0 L -5 -5.1 A 7 7 0 1 1 5 -5.1 Z', {
@@ -304,7 +304,6 @@ async function assembleReport(
       borderColor: WHITE,
       borderWidth: 0.8,
     });
-    const label = String(number);
     const size = PIN_RADIUS * (label.length > 2 ? 0.8 : 1.1);
     page.drawText(label, {
       x: x - bold.widthOfTextAtSize(label, size) / 2,
@@ -357,13 +356,16 @@ async function assembleReport(
       cursor -= 12;
     }
 
-    // Heading: marker, "Pin 3", then level and date/time.
+    // Heading: "Photo 1.5-1.7" if the pin's photos are labelled, otherwise a
+    // pin marker and "Pin 3"; then the level and date/time.
+    const labelled = pin.photoLabels.length > 0;
     const drawHeading = (suffix: string) => {
       const baseline = cursor - 14;
-      drawMarker(page, MARGIN + PIN_RADIUS, baseline - 4, pin.number);
-      const title = `Pin ${pin.number}${suffix}`;
-      page.drawText(title, { x: MARGIN + 22, y: baseline, size: 13, font: bold, color: NAVY });
-      const detailsLeft = MARGIN + 22 + bold.widthOfTextAtSize(title, 13) + 10;
+      if (!labelled) drawMarker(page, MARGIN + PIN_RADIUS, baseline - 4, String(pin.number));
+      const title = clean(labelled ? `Photo ${pinCaption(pin)}${suffix}` : `Pin ${pin.number}${suffix}`);
+      const titleLeft = labelled ? MARGIN : MARGIN + 22;
+      page.drawText(title, { x: titleLeft, y: baseline, size: 13, font: bold, color: NAVY });
+      const detailsLeft = titleLeft + bold.widthOfTextAtSize(title, 13) + 10;
       const details = clean(`${plan.name} · ${formatDateTime(pin.createdAt)}`);
       page.drawText(fitText(details, font, 10, A4_SHORT - MARGIN - detailsLeft), {
         x: detailsLeft,
@@ -410,7 +412,11 @@ async function assembleReport(
         const left = MARGIN + column * (boxWidth + PHOTO_GAP) + (boxWidth - width) / 2;
         page.drawImage(image, { x: left, y: cursor - height, width, height });
 
-        const caption = clean(`Photo ${photoNumber} of ${photos.length} · ${formatDateTime(photo.takenAt)}`);
+        const caption = clean(
+          photo.label
+            ? `Photograph ${photo.label} · ${formatDateTime(photo.takenAt)}`
+            : `Photo ${photoNumber} of ${photos.length} · ${formatDateTime(photo.takenAt)}`,
+        );
         page.drawText(caption, {
           x: left + (width - font.widthOfTextAtSize(caption, 8)) / 2,
           y: cursor - height - 11,

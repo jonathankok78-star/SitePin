@@ -16,6 +16,7 @@ Everything stays on the phone: no accounts, no servers, no tracking. See [CLAUDE
 | 5 | PDF report | Done |
 | 6 | Backup, restore, storage protection | Done |
 | 7 | Field test fixes | In progress |
+| 8 | Photo labels (1.1, 1.2 …) and Word report | Done |
 
 ## Running it on the laptop
 
@@ -59,6 +60,23 @@ When a newer version has been published, the app shows a "New version ready — 
 
 **Important:** the app's data is tied to the Home Screen icon. Deleting the icon deletes all projects and photos on the phone. Back the projects up first (see below).
 
+## Photo labels
+
+Photos can be numbered the way inspection reports number them: **prefix.number**, for example 1.5.
+
+- Open a plan and tap the button in the bottom-left corner (**Photo labels**). Type the prefix for that plan, normally the floor level: 1 for the 1st storey, R for the roof.
+- From then on every new photo on that plan takes the next number by itself: 1.1, 1.2, 1.3 … The button shows the next one ("Next: 1.7").
+- Numbers run per prefix across the whole project, so two plans sharing a prefix do not clash. The prefix can be changed at any time (e.g. to 5 for a staircase) and changed back; each prefix carries on where it left off.
+- Photos already on the plan when labelling is started are numbered straight away.
+- Deleting the most recent photo gives its number back, so retaking a bad photo leaves no gap.
+
+## Reports
+
+**Report** on a project offers two kinds:
+
+- **PDF report**: each plan with its pins, then photo pages. Ready to send as it is.
+- **Word report (.docx)**: laid out like an inspection report, for finishing in Microsoft Word. First each plan with a coloured label box at every photo position (the boxes can be dragged in Word to tidy overlaps), then the photographs two to a row, each with "Photograph 1.5", its description (the pin's note), "Observation" and "Nature of defect:". The last two are left as "-" to fill in.
+
 ## Backups
 
 Everything is stored only on the phone, so a backup is the only copy anywhere else.
@@ -92,6 +110,10 @@ No accounts, no servers, no analytics, no tracking. The built app also carries a
 | `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, tap, double-tap, long-press) |
 | `src/util/photos.ts` | Shrinks each camera photo before it is saved |
 | `src/report/buildReport.ts` | Builds the PDF report: plan pages with pins, then photo pages |
+| `src/report/buildWordReport.ts` | Builds the Word report: gathers the plans and photos and packs the .docx |
+| `src/report/wordXml.ts` | Writes the inner texts of the Word file (paragraphs, tables, label boxes) |
+| `src/report/planPicture.ts` | Turns a plan into a picture, for the reports |
+| `src/util/labels.ts` | Photo labels such as "1.5": making, reading and shortening them |
 | `src/backup/backup.ts` | Packs a project into a backup zip file, and restores one |
 | `src/util/share.ts` | Opens the iPhone share sheet for a finished file (or downloads it on a laptop) |
 | `src/util/errorLog.ts` | Keeps a short list of things that went wrong, shown on the About screen |
@@ -113,5 +135,5 @@ No accounts, no servers, no analytics, no tracking. The built app also carries a
 | vite-plugin-pwa (with Workbox) | Generates the offline service worker and the Home Screen manifest |
 | Dexie | Stores projects, plans and photos in the phone's built-in database (IndexedDB) |
 | PDF.js (pdfjs-dist) | Reads and draws the floor plan PDFs (the "legacy" build, which also runs on older iPhones) |
-| JSZip | Packs a project's plans and photos into one backup `.zip` file, and reads it back |
+| JSZip | Packs a project's plans and photos into one backup `.zip` file, and reads it back. Also packs the Word report, since a `.docx` is a zip file inside |
 | pdf-lib | Writes the PDF report. It can place a page of the original drawing straight into the report, so plans stay sharp |

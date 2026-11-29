@@ -4,6 +4,7 @@
 
 import Dexie from 'dexie';
 import { db, type Photo, type Pin, type Plan, type Project } from './schema';
+import { makeLabel, splitLabel } from '../util/labels';
 
 // ---------------------------------------------------------------- Projects
 
@@ -39,6 +40,7 @@ export function createProject(name: string): Promise<number> {
     updatedAt: now,
     lastBackupAt: null,
     nextPinNumber: 1,
+    labelCounters: {},
   });
 }
 
@@ -134,6 +136,7 @@ export function addPlanFile(
         widthPt: page.widthPt,
         heightPt: page.heightPt,
         thumb: page.thumb,
+        labelPrefix: '',
       });
       planIds.push(planId);
     }
@@ -171,10 +174,12 @@ export async function deletePlan(planId: number): Promise<void> {
     const plan = await db.plans.get(planId);
     if (!plan) return;
 
-    const pinIds = await db.pins.where('planId').equals(planId).primaryKeys();
+    const pins = await db.pins.where('planId').equals(planId).toArray();
+    const pinIds = pins.map((pin) => pin.id);
     await db.photos.where('pinId').anyOf(pinIds).delete();
     await db.pins.bulkDelete(pinIds);
     await db.plans.delete(planId);
+    await handBackLabels(plan.projectId, pins.flatMap((pin) => pin.photoLabels));
 
     // If that was the last page still in use from its PDF, remove the PDF too.
     const pagesLeft = await db.plans.where('planFileId').equals(plan.planFileId).count();
@@ -218,6 +223,7 @@ export function addPin(plan: Plan, x: number, y: number): Promise<Pin> {
       x,
       y,
       note: '',
+      photoLabels: [],
       createdAt: now,
       updatedAt: now,
     };
@@ -279,8 +285,79 @@ export async function deletePin(pinId: number): Promise<void> {
     if (!pin) return;
     await db.photos.where('pinId').equals(pinId).delete();
     await db.pins.delete(pinId);
+    await handBackLabels(pin.projectId, pin.photoLabels);
     await db.projects.update(pin.projectId, { updatedAt: Date.now() });
   });
+}
+
+// ------------------------------------------------------------ Photo labels
+
+/**
+ * Set (or clear, with an empty prefix) the label prefix of a plan.
+ * Photos already on the plan that have no label yet are numbered straight
+ * away, pin by pin, so nothing is left out. Returns how many were numbered.
+ */
+export function setLabelPrefix(planId: number, prefix: string): Promise<number> {
+  return db.transaction('rw', [db.projects, db.plans, db.pins, db.photos], async () => {
+    const plan = await db.plans.get(planId);
+    if (!plan) return 0;
+    await db.plans.update(planId, { labelPrefix: prefix });
+    if (prefix === '') return 0;
+
+    const project = await db.projects.get(plan.projectId);
+    if (!project) return 0;
+    const counters = { ...project.labelCounters };
+    let numbered = 0;
+
+    const pins = await db.pins.where('planId').equals(planId).sortBy('number');
+    for (const pin of pins) {
+      const labels: string[] = [];
+      // "modify" goes through the pin's photos in the order they were taken.
+      await db.photos.where('pinId').equals(pin.id).modify((photo) => {
+        if (!photo.label) {
+          counters[prefix] = (counters[prefix] ?? 0) + 1;
+          photo.label = makeLabel(prefix, counters[prefix]);
+          numbered++;
+        }
+        labels.push(photo.label);
+      });
+      await db.pins.update(pin.id, { photoLabels: labels });
+    }
+
+    await db.projects.update(project.id, { labelCounters: counters, updatedAt: Date.now() });
+    return numbered;
+  });
+}
+
+/** How many photos on a plan have no label yet. */
+export async function countUnlabelledPhotos(planId: number): Promise<number> {
+  let unlabelled = 0;
+  for (const pin of await db.pins.where('planId').equals(planId).toArray()) {
+    const photoCount = await db.photos.where('pinId').equals(pin.id).count();
+    unlabelled += photoCount - pin.photoLabels.length;
+  }
+  return unlabelled;
+}
+
+/**
+ * Labels of deleted photos: where a label was the latest one given out for
+ * its prefix, its number is handed back, so deleting a bad photo and taking
+ * it again does not leave a gap. (Numbers in the middle are not reused.)
+ * Must be called inside a transaction that includes the projects table.
+ */
+async function handBackLabels(projectId: number, labels: string[]): Promise<void> {
+  if (labels.length === 0) return;
+  const project = await db.projects.get(projectId);
+  if (!project) return;
+  const counters = { ...project.labelCounters };
+
+  // Highest numbers first, so a run such as 1.7, 1.8, 1.9 is handed back whole.
+  const parts = labels.map((label) => splitLabel(label)).filter((part) => part !== null);
+  parts.sort((a, b) => b.number - a.number);
+  for (const { prefix, number } of parts) {
+    if (counters[prefix] === number) counters[prefix] = number - 1;
+  }
+  await db.projects.update(projectId, { labelCounters: counters });
 }
 
 // ------------------------------------------------------------------ Photos
@@ -302,16 +379,37 @@ export interface NewPhoto {
   height: number;
 }
 
-/** Save a photo against a pin. */
+/**
+ * Save a photo against a pin. If photo labelling is switched on for the
+ * pin's plan, the photo is given the next label (e.g. "1.5").
+ */
 export function addPhoto(pin: Pin, photo: NewPhoto): Promise<Photo> {
-  return db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
+  return db.transaction('rw', [db.projects, db.plans, db.pins, db.photos], async () => {
     const now = Date.now();
+
+    // Work out the label, and note the number as used.
+    let label = '';
+    const plan = await db.plans.get(pin.planId);
+    const project = await db.projects.get(pin.projectId);
+    if (plan?.labelPrefix && project) {
+      const number = (project.labelCounters[plan.labelPrefix] ?? 0) + 1;
+      label = makeLabel(plan.labelPrefix, number);
+      await db.projects.update(project.id, {
+        labelCounters: { ...project.labelCounters, [plan.labelPrefix]: number },
+      });
+      // The pin keeps a list of its photos' labels (read afresh, in case
+      // another photo of this pin was saved a moment ago).
+      const latestPin = await db.pins.get(pin.id);
+      await db.pins.update(pin.id, { photoLabels: [...(latestPin?.photoLabels ?? []), label] });
+    }
+
     const row = {
       ...photo,
       projectId: pin.projectId,
       pinId: pin.id,
       takenAt: now,
       sortOrder: 0,
+      label,
     };
     const id = await db.photos.add(row);
     // Photos are shown in "sortOrder". Using the photo's own id (which only
@@ -327,7 +425,16 @@ export async function deletePhoto(photo: Photo): Promise<void> {
   await db.transaction('rw', [db.projects, db.pins, db.photos], async () => {
     const now = Date.now();
     await db.photos.delete(photo.id);
-    await db.pins.update(photo.pinId, { updatedAt: now });
+
+    // Take the photo's label off its pin, and hand the number back if it was the latest.
+    const pin = await db.pins.get(photo.pinId);
+    const label = photo.label ?? '';
+    await db.pins.update(photo.pinId, {
+      photoLabels: (pin?.photoLabels ?? []).filter((each) => each !== label),
+      updatedAt: now,
+    });
+    if (label) await handBackLabels(photo.projectId, [label]);
+
     await db.projects.update(photo.projectId, { updatedAt: now });
   });
 }
