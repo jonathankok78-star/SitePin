@@ -1,14 +1,18 @@
 // Builds the PDF report for one project.
 //
-// The report is made with pdf-lib, a library that writes PDF files. For each
-// plan that has pins it contains:
-//   1. one A4 landscape page showing the plan with its numbered pins;
-//   2. A4 portrait photo pages: for each pin its number, level, date and
-//      time, note and photos - two photos to a row, two rows to a page.
+// The PDF report has the same layout as the Word report (wordXml.ts), and is
+// built from the same content (reportContent.ts) and the same layout rules:
+//   1. "Floor Plan/Site Layout": each plan on a page of its own, with a small
+//      coloured box at every photo position showing the photo label ("1.5").
+//   2. "Photographs": tables with two photos side by side, and under each one
+//      the lines "Photograph 1.5", "Observation" and "Nature of defect:".
+// The differences from the Word file are that a PDF cannot be edited
+// afterwards, and that nothing in it can shift: what you see is what prints.
 //
-// The plan is placed in the report as the original drawing, not as a picture
-// of it, so it stays perfectly sharp when zoomed or printed. A picture of the
-// plan (as the plan viewer shows it) is used instead in two cases:
+// It is made with pdf-lib, a library that writes PDF files. The plan is
+// placed in the report as the original drawing, not as a picture of it, so
+// it stays perfectly sharp when zoomed or printed. A picture of the plan (as
+// the plan viewer shows it) is used instead in two cases:
 //   - the PDF cannot be reused that way, e.g. because it is protected;
 //   - the page has markups added on top of the drawing (clouds, text boxes
 //     and stamps from Bluebeam, Acrobat and the like) or layers that are
@@ -29,49 +33,54 @@ import {
   type PDFEmbeddedPage,
   type PDFFont,
   type PDFPage,
+  type RGB,
 } from 'pdf-lib';
-import type { Photo, Pin, Plan } from '../db/schema';
-import { getPlanPdf, getProject, listPhotos, listPins, listPlans } from '../db/repo';
-import { formatDateTime, formatIsoDate } from '../util/dates';
-import { pinCaption } from '../util/labels';
-import { shrinkJpeg } from '../util/photos';
-import { plural, safeFileName } from '../util/text';
+import type { Plan } from '../db/schema';
+import { getPlanPdf } from '../db/repo';
+import { formatIsoDate } from '../util/dates';
+import { safeFileName } from '../util/text';
 import { pictureOfPlan } from './planPicture';
+import { gatherReportContent, type ReportContent } from './reportContent';
+import {
+  MARGIN,
+  PAGE,
+  PHOTO_MAX_CM,
+  PLAN_HEADING_SPACE,
+  TABLE_COLUMNS,
+  createColourPicker,
+  isSideways,
+  labelBoxSizeCm,
+  type WordPhoto,
+} from './wordXml';
 
 // ---- Page layout, in points ---------------------------------------------------
+// The sizes come from the Word report's own layout rules, converted to
+// points: Word measures in "twips" (20 to a point).
 
-/** A4 paper: 210 x 297 mm. */
-const A4_SHORT = 595.28;
-const A4_LONG = 841.89;
-/** Blank border kept around every page (about 14 mm). */
-const MARGIN = 40;
-/** Width available for text and photos on a portrait page. */
-const CONTENT_WIDTH = A4_SHORT - 2 * MARGIN;
+const POINTS_PER_CM = 72 / 2.54;
+/** A4 paper. */
+const SHORT_SIDE = PAGE.short / 20;
+const LONG_SIDE = PAGE.long / 20;
+const MARGINS = {
+  top: MARGIN.top / 20,
+  right: MARGIN.right / 20,
+  bottom: MARGIN.bottom / 20,
+  left: MARGIN.left / 20,
+};
+/** The photograph table's columns: the name ("Observation") and its value. */
+const NAME_WIDTH = TABLE_COLUMNS.name / 20;
+const VALUE_WIDTH = TABLE_COLUMNS.value / 20;
+/** Space between a table cell's edge and its text. */
+const CELL_PADDING = 5.4;
+/** Text in the table is 8pt; each line of it takes this much height. */
+const TABLE_TEXT = 8;
+const TABLE_LINE = 9.2;
+/** The least height of a row of text in the table (0.5 cm). */
+const TEXT_ROW_HEIGHT = 14.15;
 
-/** Photo pages: where the content starts (below the page header) and must end (above the footer). */
-const PHOTOS_TOP = A4_LONG - 58;
-const PHOTOS_BOTTOM = 52;
-/** Each row of photos gets this much height for the pictures themselves... */
-const PHOTO_HEIGHT = 262;
-/** ...and this much in total, including the caption and the gap below. */
-const PHOTO_ROW_HEIGHT = PHOTO_HEIGHT + 26;
-/** Gap between two photos side by side. */
-const PHOTO_GAP = 15;
-
-/** Photos are put in the report at this size (longest side, in pixels) to keep the file small enough to email. */
-const REPORT_PHOTO_SIDE = 1280;
-const REPORT_PHOTO_QUALITY = 0.75;
-
-/** Size of a pin marker on the plan page: radius of its round head. */
-const PIN_RADIUS = 8.5;
-
-// Colours (red, green, blue - each from 0 to 1), matching the app.
-const ORANGE = rgb(0.957, 0.451, 0.11);
-const NAVY = rgb(0.086, 0.196, 0.31);
-const BLACK = rgb(0.09, 0.13, 0.17);
-const GREY = rgb(0.36, 0.41, 0.46);
-const LIGHT_GREY = rgb(0.8, 0.82, 0.85);
-const WHITE = rgb(1, 1, 1);
+// Colours (red, green, blue - each from 0 to 1), as in the Word report.
+const BLUE = rgb(0x44 / 255, 0x72 / 255, 0xc4 / 255);
+const BLACK = rgb(0, 0, 0);
 
 export interface Report {
   /** The finished PDF file. */
@@ -89,6 +98,8 @@ export async function buildReport(
   projectId: number,
   onProgress: (message: string) => void,
 ): Promise<Report> {
+  const content = await gatherReportContent(projectId, onProgress);
+
   // Plans whose original PDF page turned out not to be reusable, and which
   // therefore go into the report as a picture. When one is discovered the
   // half-made report is thrown away and started again with that plan on this
@@ -97,7 +108,7 @@ export async function buildReport(
   const asPicture = new Set<number>();
   for (;;) {
     try {
-      return await assembleReport(projectId, onProgress, asPicture);
+      return await assembleReport(content, onProgress, asPicture);
     } catch (error) {
       if (!(error instanceof PlanNotReusable) || asPicture.has(error.planId)) throw error;
       asPicture.add(error.planId);
@@ -113,21 +124,20 @@ class PlanNotReusable extends Error {
 }
 
 async function assembleReport(
-  projectId: number,
+  content: ReportContent,
   onProgress: (message: string) => void,
   asPicture: Set<number>,
 ): Promise<Report> {
-  const project = await getProject(projectId);
-  if (!project) throw new Error('This project no longer exists.');
   const madeAt = Date.now();
 
   const report = await PDFDocument.create();
-  report.setTitle(`${project.name} - site inspection report`);
+  report.setTitle(`${content.project.name} - site inspection report`);
   report.setCreator('SitePin');
   report.setCreationDate(new Date(madeAt));
 
   // The report uses Helvetica, one of the fonts every PDF reader has built
-  // in, so no font file needs to be shipped with the app.
+  // in (and near enough identical to the Word report's Arial), so no font
+  // file needs to be shipped with the app.
   const font = await report.embedFont(StandardFonts.Helvetica);
   const bold = await report.embedFont(StandardFonts.HelveticaBold);
 
@@ -140,11 +150,31 @@ async function assembleReport(
       knownCharacters.has(character.codePointAt(0)!) ? character : '?',
     ).join('');
 
-  // Every page made, with the label for the right-hand side of its header.
-  // Headers and footers are added at the very end, once the number of pages is known.
-  const pages: Array<{ page: PDFPage; label: string }> = [];
+  // Every page made, in order. Page numbers are added at the very end.
+  const pages: PDFPage[] = [];
+  const newPage = (sideways: boolean): PDFPage => {
+    const page = report.addPage(sideways ? [LONG_SIDE, SHORT_SIDE] : [SHORT_SIDE, LONG_SIDE]);
+    pages.push(page);
+    return page;
+  };
 
-  // ---- Plan pages -------------------------------------------------------------
+  /**
+   * Draw a bold heading with its top at "top", and answer where the next
+   * thing below it starts. (6 points of space above and below, as in Word.)
+   */
+  function drawHeading(page: PDFPage, text: string, size: number, colour: RGB, top: number): number {
+    const room = page.getWidth() - MARGINS.left - MARGINS.right;
+    page.drawText(fitText(clean(text), bold, size, room), {
+      x: MARGINS.left,
+      y: top - 6 - size * 0.8,
+      size,
+      font: bold,
+      color: colour,
+    });
+    return top - 6 - size * 1.15 - 6;
+  }
+
+  // ---- Part 1: the plans, one page each -----------------------------------------
 
   // The imported PDF most recently opened with pdf-lib. Pages of the same
   // PDF usually follow one another, so keeping one open avoids re-reading it.
@@ -202,40 +232,32 @@ async function assembleReport(
   }
 
   /** A picture of the plan as the plan viewer shows it, ready to place in the report. */
-  const planImage = async (plan: Plan) => report.embedJpg((await pictureOfPlan(plan, 3000, 0.85)).jpeg);
+  const planImage = async (plan: Plan) => report.embedJpg((await pictureOfPlan(plan, 3000, 0.9)).jpeg);
 
-  /** Add the A4 landscape page showing a plan with its pins. */
-  async function addPlanPage(plan: Plan, pins: Pin[]): Promise<void> {
-    const page = report.addPage([A4_LONG, A4_SHORT]);
-    pages.push({ page, label: clean(plan.name) });
+  // Which colours each label prefix gets: the same rule as the Word report.
+  const colourFor = createColourPicker();
+  const colour = (hex: string) =>
+    rgb(parseInt(hex.slice(0, 2), 16) / 255, parseInt(hex.slice(2, 4), 16) / 255, parseInt(hex.slice(4, 6), 16) / 255);
 
-    // Title, and where the plan came from.
-    page.drawText(fitText(clean(plan.name), bold, 14, A4_LONG - 2 * MARGIN), {
-      x: MARGIN,
-      y: A4_SHORT - 68,
-      size: 14,
-      font: bold,
-      color: BLACK,
-    });
-    const source = `${plural(pins.length, 'pin')} · ${plan.fileName}, page ${plan.pageIndex + 1}`;
-    page.drawText(fitText(clean(source), font, 9, A4_LONG - 2 * MARGIN), {
-      x: MARGIN,
-      y: A4_SHORT - 82,
-      size: 9,
-      font,
-      color: GREY,
-    });
+  for (const [index, { plan, boxes }] of content.plans.entries()) {
+    onProgress(`Drawing plan "${plan.name}"…`);
 
-    // Fit the plan into the space left, keeping its proportions, and centre it.
-    const areaBottom = 48;
-    const areaWidth = A4_LONG - 2 * MARGIN;
-    // (The gap above the plan leaves room for a pin standing on its top edge.)
-    const areaHeight = A4_SHORT - 108 - areaBottom;
-    const scale = Math.min(areaWidth / plan.widthPt, areaHeight / plan.heightPt);
+    // A wide plan gets a page turned sideways, so it can be shown larger.
+    const sideways = isSideways({ width: plan.widthPt, height: plan.heightPt });
+    const page = newPage(sideways);
+    const roomWidth = page.getWidth() - MARGINS.left - MARGINS.right;
+    const roomHeight = page.getHeight() - MARGINS.top - MARGINS.bottom - PLAN_HEADING_SPACE / 20;
+
+    let cursor = page.getHeight() - MARGINS.top; // how far down the page we have got
+    if (index === 0) cursor = drawHeading(page, 'Floor Plan/Site Layout', 12, BLUE, cursor);
+    cursor = drawHeading(page, plan.name, 12, BLUE, cursor);
+
+    // Fit the plan into the room available, keeping its proportions, centred.
+    const scale = Math.min(roomWidth / plan.widthPt, roomHeight / plan.heightPt);
     const width = plan.widthPt * scale;
     const height = plan.heightPt * scale;
-    const left = MARGIN + (areaWidth - width) / 2;
-    const bottom = areaBottom + (areaHeight - height) / 2;
+    const left = MARGINS.left + (roomWidth - width) / 2;
+    const bottom = cursor - height;
 
     if (asPicture.has(plan.id)) {
       page.drawImage(await planImage(plan), { x: left, y: bottom, width, height });
@@ -259,233 +281,167 @@ async function assembleReport(
         });
       }
     }
-    page.drawRectangle({ x: left, y: bottom, width, height, borderColor: LIGHT_GREY, borderWidth: 0.5 });
 
-    // The pins. A pin's x/y are fractions of the page measured from the
-    // top-left corner, so "y" has to be flipped for the PDF's bottom-up counting.
-    for (const pin of pins) {
-      drawMarker(page, left + pin.x * width, bottom + (1 - pin.y) * height, clean(pinCaption(pin)));
-    }
-  }
+    // The label boxes, each with its middle on the photo's spot. A box's x/y
+    // are fractions of the plan measured from its top-left corner, so "y" has
+    // to be flipped for the PDF's bottom-up counting.
+    for (const box of boxes) {
+      const text = clean(box.text);
+      const size = labelBoxSizeCm(box.text);
+      const boxWidth = size.width * POINTS_PER_CM;
+      const boxHeight = size.height * POINTS_PER_CM;
+      const boxLeft = left + box.x * width - boxWidth / 2;
+      const boxBottom = bottom + (1 - box.y) * height - boxHeight / 2;
+      const colours = colourFor(box.group);
 
-  /**
-   * Draw a pin marker whose tip is at (x, y), like the pins on screen: an
-   * orange teardrop for a short caption (a pin number), or a tag - a box with
-   * a pointer - for a longer one (photo labels such as "1.5-1.7").
-   */
-  function drawMarker(page: PDFPage, x: number, y: number, label: string): void {
-    if (label.length > 3) {
-      const size = 8;
-      const tagWidth = bold.widthOfTextAtSize(label, size) + 8;
-      const tagHeight = 13;
-      // The pointer: a small triangle from the spot up to the box. (An "SVG
-      // path" is a list of drawing moves; here y counts downwards.)
-      page.drawSvgPath('M 0 0 L -4 -6 L 4 -6 Z', { x, y, color: ORANGE });
       page.drawRectangle({
-        x: x - tagWidth / 2,
-        y: y + 5.5,
-        width: tagWidth,
-        height: tagHeight,
-        color: ORANGE,
-        borderColor: WHITE,
-        borderWidth: 0.8,
+        x: boxLeft,
+        y: boxBottom,
+        width: boxWidth,
+        height: boxHeight,
+        color: colour(colours.fill),
+        borderColor: colour(colours.line),
+        borderWidth: 0.75,
       });
-      page.drawText(label, { x: x - tagWidth / 2 + 4, y: y + 5.5 + 3.6, size, font: bold, color: WHITE });
-      return;
+      page.drawText(text, {
+        x: boxLeft + (boxWidth - bold.widthOfTextAtSize(text, 9)) / 2,
+        y: boxBottom + boxHeight / 2 - 9 * 0.35,
+        size: 9,
+        font: bold,
+        color: colour(colours.text),
+      });
     }
-
-    // The outline is written as an "SVG path": start at the tip (0,0), a
-    // straight line up to the left of the head, an arc over the top, and close.
-    page.drawSvgPath('M 0 0 L -5 -5.1 A 7 7 0 1 1 5 -5.1 Z', {
-      x,
-      y,
-      scale: PIN_RADIUS / 7,
-      color: ORANGE,
-      borderColor: WHITE,
-      borderWidth: 0.8,
-    });
-    const size = PIN_RADIUS * (label.length > 2 ? 0.8 : 1.1);
-    page.drawText(label, {
-      x: x - bold.widthOfTextAtSize(label, size) / 2,
-      y: y + PIN_RADIUS * (10 / 7) - size * 0.36, // centred on the middle of the head
-      size,
-      font: bold,
-      color: WHITE,
-    });
   }
 
-  // ---- Photo pages --------------------------------------------------------------
+  // ---- Part 2: the photographs -----------------------------------------------------
+  // Two photos to a row. Each pair is a "block": a row holding the photos,
+  // then three rows of text. A block is never split across two pages.
 
-  // The photo page being filled, and how far down it we have got.
-  let photoPage: PDFPage | null = null;
-  let cursor = 0;
+  const tableLeft = MARGINS.left;
+  const halfWidth = NAME_WIDTH + VALUE_WIDTH; // the width one photo gets
+  const pageTop = LONG_SIDE - MARGINS.top;
 
-  /** Make sure there is room for something this tall, starting a new page if not. */
-  function makeRoom(height: number, label: string): PDFPage {
-    if (!photoPage || cursor - height < PHOTOS_BOTTOM) {
-      photoPage = report.addPage([A4_SHORT, A4_LONG]);
-      pages.push({ page: photoPage, label });
-      cursor = PHOTOS_TOP;
-    }
-    return photoPage;
+  /** Draw the outline of one table cell whose top-left corner is at (x, top). */
+  const drawCell = (page: PDFPage, x: number, top: number, width: number, height: number) =>
+    page.drawRectangle({ x, y: top - height, width, height, borderColor: BLACK, borderWidth: 0.5 });
+
+  /** Draw lines of text in a cell, centred top-to-bottom. */
+  function drawCellText(
+    page: PDFPage,
+    lines: string[],
+    look: { font: PDFFont; colour: RGB },
+    x: number,
+    top: number,
+    height: number,
+  ): void {
+    const firstBaseline = top - (height - lines.length * TABLE_LINE) / 2 - TABLE_TEXT * 0.8;
+    lines.forEach((line, index) =>
+      page.drawText(line, {
+        x: x + CELL_PADDING,
+        y: firstBaseline - index * TABLE_LINE,
+        size: TABLE_TEXT,
+        font: look.font,
+        color: look.colour,
+      }),
+    );
   }
 
-  /** Add one pin to the photo pages: its heading, note, and photos two to a row. */
-  async function addPin(plan: Plan, pin: Pin, photos: Photo[]): Promise<void> {
-    const label = clean(`${plan.name} - photos`);
-    const noteLines = pin.note ? wrapText(clean(pin.note), font, 10, CONTENT_WIDTH) : [];
-    const headingHeight = 20 + noteLines.length * 13 + 6;
+  let page = newPage(false);
+  let cursor = drawHeading(page, 'Photographs', 12, BLUE, pageTop);
 
-    // Photos two to a row.
-    const rows: Photo[][] = [];
-    for (let index = 0; index < photos.length; index += 2) rows.push(photos.slice(index, index + 2));
+  const groups = content.plans.filter((each) => each.photos.length > 0);
+  for (const [groupIndex, { plan, photos }] of groups.entries()) {
+    onProgress(`Laying out the photographs of "${plan.name}"…`);
+    // Each plan's photographs start on a new page (the first follows the heading).
+    if (groupIndex > 0) {
+      page = newPage(false);
+      cursor = pageTop;
+    }
+    cursor = drawHeading(page, plan.name, 10, BLACK, cursor);
 
-    // The heading is kept together with the first row of photos (or with the
-    // "No photos" line), never left alone at the bottom of a page.
-    let page = makeRoom(18 + headingHeight + (rows.length > 0 ? PHOTO_ROW_HEIGHT : 18), label);
+    for (let index = 0; index < photos.length; index += 2) {
+      const pair: Array<WordPhoto | undefined> = [photos[index], photos[index + 1]];
 
-    // A thin line separates this pin from the one above it on the same page.
-    if (cursor < PHOTOS_TOP) {
-      cursor -= 6;
-      page.drawLine({
-        start: { x: MARGIN, y: cursor },
-        end: { x: A4_SHORT - MARGIN, y: cursor },
-        thickness: 0.5,
-        color: LIGHT_GREY,
+      // -- Work out the block's size first, to see whether it fits on this page.
+      const pictures = pair.map((photo) => {
+        if (!photo) return null;
+        const scale = Math.min(
+          (PHOTO_MAX_CM.width * POINTS_PER_CM) / photo.picture.width,
+          (PHOTO_MAX_CM.height * POINTS_PER_CM) / photo.picture.height,
+        );
+        return { photo, width: photo.picture.width * scale, height: photo.picture.height * scale };
       });
-      cursor -= 12;
-    }
+      const photoRowHeight = Math.max(...pictures.map((picture) => picture?.height ?? 0)) + 6;
 
-    // Heading: "Photo 1.5-1.7" if the pin's photos are labelled, otherwise a
-    // pin marker and "Pin 3"; then the level and date/time.
-    const labelled = pin.photoLabels.length > 0;
-    const drawHeading = (suffix: string) => {
-      const baseline = cursor - 14;
-      if (!labelled) drawMarker(page, MARGIN + PIN_RADIUS, baseline - 4, String(pin.number));
-      const title = clean(labelled ? `Photo ${pinCaption(pin)}${suffix}` : `Pin ${pin.number}${suffix}`);
-      const titleLeft = labelled ? MARGIN : MARGIN + 22;
-      page.drawText(title, { x: titleLeft, y: baseline, size: 13, font: bold, color: NAVY });
-      const detailsLeft = titleLeft + bold.widthOfTextAtSize(title, 13) + 10;
-      const details = clean(`${plan.name} · ${formatDateTime(pin.createdAt)}`);
-      page.drawText(fitText(details, font, 10, A4_SHORT - MARGIN - detailsLeft), {
-        x: detailsLeft,
-        y: baseline,
-        size: 10,
-        font,
-        color: GREY,
-      });
-      cursor -= 20;
-    };
+      // The three rows of text: for each photo of the pair, a name and a value.
+      const wrapValue = (text: string) => wrapText(clean(text) || '-', font, TABLE_TEXT, VALUE_WIDTH - 2 * CELL_PADDING);
+      const textRows = [
+        pair.map((photo) => photo && { name: clean(`Photograph ${photo.label}`), value: wrapValue(photo.description) }),
+        pair.map((photo) => photo && { name: 'Observation', value: ['-'] }),
+        pair.map((photo) => photo && { name: 'Nature of defect:', value: ['-'] }),
+      ].map((cells) => ({
+        cells,
+        // A row is as tall as its longest value needs.
+        height: Math.max(TEXT_ROW_HEIGHT, ...cells.map((cell) => (cell ? cell.value.length * TABLE_LINE + 4 : 0))),
+      }));
+      const blockHeight = photoRowHeight + textRows.reduce((sum, row) => sum + row.height, 0);
 
-    drawHeading('');
-    for (const line of noteLines) {
-      page.drawText(line, { x: MARGIN, y: cursor - 10, size: 10, font, color: BLACK });
-      cursor -= 13;
-    }
-    cursor -= 6;
-
-    if (rows.length === 0) {
-      page.drawText('No photos', { x: MARGIN, y: cursor - 10, size: 10, font, color: GREY });
-      cursor -= 18;
-      return;
-    }
-
-    let photoNumber = 0;
-    for (const [rowIndex, row] of rows.entries()) {
-      // Later rows may need a new page, which then repeats the pin's heading.
-      if (rowIndex > 0 && cursor - PHOTO_ROW_HEIGHT < PHOTOS_BOTTOM) {
-        page = makeRoom(26 + PHOTO_ROW_HEIGHT, label);
-        drawHeading(' (continued)');
-        cursor -= 6;
+      if (cursor - blockHeight < MARGINS.bottom) {
+        page = newPage(false);
+        cursor = pageTop;
       }
 
-      // One photo in the row may use the full width; two share it.
-      const boxWidth = row.length === 1 ? CONTENT_WIDTH : (CONTENT_WIDTH - PHOTO_GAP) / 2;
-      for (const [column, photo] of row.entries()) {
-        photoNumber++;
-        // Shrink the photo for the report, then place it in its box.
-        const small = await shrinkJpeg(photo.data, REPORT_PHOTO_SIDE, REPORT_PHOTO_QUALITY);
-        const image = await report.embedJpg(small.data);
-        const scale = Math.min(boxWidth / small.width, PHOTO_HEIGHT / small.height);
-        const width = small.width * scale;
-        const height = small.height * scale;
-        const left = MARGIN + column * (boxWidth + PHOTO_GAP) + (boxWidth - width) / 2;
-        page.drawImage(image, { x: left, y: cursor - height, width, height });
-
-        const caption = clean(
-          photo.label
-            ? `Photograph ${photo.label} · ${formatDateTime(photo.takenAt)}`
-            : `Photo ${photoNumber} of ${photos.length} · ${formatDateTime(photo.takenAt)}`,
-        );
-        page.drawText(caption, {
-          x: left + (width - font.widthOfTextAtSize(caption, 8)) / 2,
-          y: cursor - height - 11,
-          size: 8,
-          font,
-          color: GREY,
+      // -- The row of photos, each centred in its half of the table.
+      for (const [column, picture] of pictures.entries()) {
+        const cellLeft = tableLeft + column * halfWidth;
+        drawCell(page, cellLeft, cursor, halfWidth, photoRowHeight);
+        if (!picture) continue;
+        page.drawImage(await report.embedJpg(picture.photo.picture.jpeg), {
+          x: cellLeft + (halfWidth - picture.width) / 2,
+          y: cursor - (photoRowHeight + picture.height) / 2,
+          width: picture.width,
+          height: picture.height,
         });
       }
-      cursor -= PHOTO_ROW_HEIGHT;
+      cursor -= photoRowHeight;
+
+      // -- The three rows of text under them.
+      for (const row of textRows) {
+        for (const [column, cell] of row.cells.entries()) {
+          const cellLeft = tableLeft + column * halfWidth;
+          drawCell(page, cellLeft, cursor, NAME_WIDTH, row.height);
+          drawCell(page, cellLeft + NAME_WIDTH, cursor, VALUE_WIDTH, row.height);
+          if (!cell) continue; // the empty half of an odd last row
+          drawCellText(page, [cell.name], { font: bold, colour: BLACK }, cellLeft, cursor, row.height);
+          drawCellText(page, cell.value, { font, colour: BLUE }, cellLeft + NAME_WIDTH, cursor, row.height);
+        }
+        cursor -= row.height;
+      }
     }
   }
-
-  // ---- Put the report together ----------------------------------------------------
-
-  for (const plan of await listPlans(projectId)) {
-    const pins = await listPins(plan.id);
-    if (pins.length === 0) continue; // plans without pins are left out
-
-    onProgress(`Drawing plan "${plan.name}"…`);
-    await addPlanPage(plan, pins);
-
-    photoPage = null; // each plan's photos start on a fresh page
-    for (const [index, pin] of pins.entries()) {
-      onProgress(`"${plan.name}": photos for pin ${index + 1} of ${pins.length}…`);
-      await addPin(plan, pin, await listPhotos(pin.id));
-    }
+  if (groups.length === 0) {
+    page.drawText('No photographs.', { x: MARGINS.left, y: cursor - 14, size: 10, font, color: BLACK });
   }
-  if (pages.length === 0) throw new Error('There are no pins in this project yet.');
 
-  // Header and footer on every page.
+  // ---- The foot of every page: a line, and the page number (i, ii, iii...) on the right.
   onProgress('Finishing the report…');
-  const projectName = clean(project.name);
-  const footer = clean(`SitePin report · made ${formatDateTime(madeAt)}`);
-  for (const [index, { page, label }] of pages.entries()) {
-    const { width, height } = page.getSize();
-    const right = width - MARGIN;
-    const half = (width - 2 * MARGIN) / 2 - 10;
-
-    page.drawText(fitText(projectName, bold, 9, half), { x: MARGIN, y: height - 40, size: 9, font: bold, color: GREY });
-    const shownLabel = fitText(label, font, 9, half);
-    page.drawText(shownLabel, {
-      x: right - font.widthOfTextAtSize(shownLabel, 9),
-      y: height - 40,
-      size: 9,
-      font,
-      color: GREY,
-    });
-    page.drawLine({
-      start: { x: MARGIN, y: height - 46 },
-      end: { x: right, y: height - 46 },
-      thickness: 0.5,
-      color: LIGHT_GREY,
-    });
-
-    page.drawText(footer, { x: MARGIN, y: 28, size: 8, font, color: GREY });
-    const pageNumber = `Page ${index + 1} of ${pages.length}`;
-    page.drawText(pageNumber, {
-      x: right - font.widthOfTextAtSize(pageNumber, 8),
-      y: 28,
+  for (const [index, each] of pages.entries()) {
+    const right = each.getWidth() - MARGINS.right;
+    each.drawLine({ start: { x: MARGINS.left, y: 47 }, end: { x: right, y: 47 }, thickness: 0.5, color: BLACK });
+    const number = romanNumeral(index + 1);
+    each.drawText(number, {
+      x: right - font.widthOfTextAtSize(number, 8),
+      y: 37,
       size: 8,
       font,
-      color: GREY,
+      color: BLACK,
     });
   }
 
   return {
     bytes: await report.save(),
     pageCount: pages.length,
-    fileName: `${safeFileName(project.name)} - SitePin report ${formatIsoDate(madeAt)}.pdf`,
+    fileName: `${safeFileName(content.project.name)} - SitePin report ${formatIsoDate(madeAt)}.pdf`,
   };
 }
 
@@ -557,4 +513,21 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
   }
   if (line) lines.push(line);
   return lines;
+}
+
+/** A number written the Roman way in small letters, for page numbers: 4 -> "iv". */
+function romanNumeral(number: number): string {
+  const steps: Array<[number, string]> = [
+    [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'],
+    [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+  ];
+  let left = number;
+  let written = '';
+  for (const [value, letters] of steps) {
+    while (left >= value) {
+      written += letters;
+      left -= value;
+    }
+  }
+  return written;
 }

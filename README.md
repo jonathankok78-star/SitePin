@@ -72,10 +72,12 @@ Photos can be numbered the way inspection reports number them: **prefix.number**
 
 ## Reports
 
-**Report** on a project offers two kinds:
+**Report** on a project offers two kinds. Both have the same layout and the same content, in the same order (they are built from one shared step, `src/report/reportContent.ts`):
 
-- **PDF report**: each plan with its pins, then photo pages. Ready to send as it is.
-- **Word report (.docx)**: laid out like an inspection report, for finishing in Microsoft Word. First each plan with a coloured label box at every photo position (the boxes can be dragged in Word to tidy overlaps), then the photographs two to a row, each with "Photograph 1.5", its description (the pin's note), "Observation" and "Nature of defect:". The last two are left as "-" to fill in.
+- **PDF report**: ready to send as it is; nothing in it can shift or be edited. Plans without markups go in as the original line work, so they stay sharp when zoomed.
+- **Word report (.docx)**: for finishing in Microsoft Word.
+
+The layout is that of an inspection report. First each plan with a coloured label box at every photo position (the boxes can be dragged in Word to tidy overlaps), then the photographs two to a row, each with "Photograph 1.5", its description (the pin's note), "Observation" and "Nature of defect:". The last two are left as "-" to fill in.
 
 When a report is ready, **Preview** shows its pages on screen before anything is shared; **Zoom in** enlarges them for reading. A PDF report is shown exactly as it will print. A Word report is shown as a close likeness, because only Word itself decides where its pages break.
 
@@ -111,7 +113,8 @@ No accounts, no servers, no analytics, no tracking. The built app also carries a
 | `src/viewer/planView.ts` | The plan viewer: zoom, pan, redrawing sharply after each gesture, and drawing the pins |
 | `src/viewer/gestures.ts` | Works out what the fingers are doing (drag, pinch, tap, double-tap, long-press) |
 | `src/util/photos.ts` | Shrinks each camera photo before it is saved |
-| `src/report/buildReport.ts` | Builds the PDF report: plan pages with pins, then photo pages |
+| `src/report/reportContent.ts` | Gathers what goes into a report (label boxes, photos in label order), for both kinds |
+| `src/report/buildReport.ts` | Builds the PDF report, in the same layout as the Word report |
 | `src/report/buildWordReport.ts` | Builds the Word report: gathers the plans and photos and packs the .docx |
 | `src/report/wordXml.ts` | Writes the inner texts of the Word file (paragraphs, tables, label boxes) |
 | `src/report/planPicture.ts` | Turns a plan into a picture, for the reports |

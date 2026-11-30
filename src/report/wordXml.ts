@@ -87,7 +87,7 @@ const BLUE = '4472C4';
 const BLACK = '000000';
 
 /** A wide plan gets a page turned sideways, so it can be shown larger. */
-export function isSideways(picture: WordPicture): boolean {
+export function isSideways(picture: { width: number; height: number }): boolean {
   return picture.width > picture.height * 1.15;
 }
 
