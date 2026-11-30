@@ -293,19 +293,23 @@ export function projectDetailScreen(projectId: number): HTMLElement {
     const busy = showBusy('Building the report…');
     let file: File;
     let contents: string; // e.g. "6 pages", shown in the "Report ready" dialog
+    let preview: () => Promise<void>; // what the Preview button does
     try {
       // The report-making code (and the library it uses) is only loaded at
       // this point, so it does not slow down opening the app.
       if (kind === 'pdf') {
         const { buildReport } = await import('../report/buildReport');
         const report = await buildReport(projectId, busy.setText);
-        file = new File([report.bytes as BlobPart], report.fileName, { type: 'application/pdf' });
+        const pdfFile = new File([report.bytes as BlobPart], report.fileName, { type: 'application/pdf' });
+        file = pdfFile;
         contents = plural(report.pageCount, 'page');
+        preview = async () => (await import('./reportPreview')).previewPdfReport(pdfFile);
       } else {
         const { buildWordReport } = await import('../report/buildWordReport');
         const report = await buildWordReport(projectId, busy.setText);
         file = report.file;
         contents = `${plural(report.planCount, 'plan')}, ${plural(report.photoCount, 'photo')}`;
+        preview = async () => (await import('./reportPreview')).previewWordReport(report.plans, report.groups);
       }
     } catch (error) {
       busy.close();
@@ -319,6 +323,7 @@ export function projectDetailScreen(projectId: number): HTMLElement {
       details: `${contents} · ${fileSize(file)}\n${file.name}`,
       file,
       noun: 'report',
+      preview,
     });
   }
 

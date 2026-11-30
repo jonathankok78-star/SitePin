@@ -66,19 +66,49 @@ const TWIPS_PER_CM = 567;
 const EMU_PER_CM = 360000;
 const EMU_PER_TWIP = EMU_PER_CM / TWIPS_PER_CM;
 
-/** A4 paper and the margins of the model report, in twips. */
-const PAGE = { short: 11906, long: 16838 };
-const MARGIN = { top: 1440, right: 1296, bottom: 1008, left: 1584 };
-/** Space kept free on a plan page for its headings, in twips (3 cm). */
-const PLAN_HEADING_SPACE = 1700;
+// The layout rules below are "export"ed so that the on-screen preview
+// (wordPreview.ts) lays the report out by exactly the same rules.
 
-/** The widest and tallest a photo is shown in its table cell, in EMU. */
-const PHOTO_MAX_WIDTH = 7.4 * EMU_PER_CM;
-const PHOTO_MAX_HEIGHT = 9.9 * EMU_PER_CM;
+/** A4 paper and the margins of the model report, in twips. */
+export const PAGE = { short: 11906, long: 16838 };
+export const MARGIN = { top: 1440, right: 1296, bottom: 1008, left: 1584 };
+/** Space kept free on a plan page for its headings, in twips (3 cm). */
+export const PLAN_HEADING_SPACE = 1700;
+/** Widths of the photograph table's columns, in twips: the name ("Observation") and its value. */
+export const TABLE_COLUMNS = { name: 1814, value: 2699 };
+
+/** The widest and tallest a photo is shown in its table cell, in centimetres. */
+export const PHOTO_MAX_CM = { width: 7.4, height: 9.9 };
+const PHOTO_MAX_WIDTH = PHOTO_MAX_CM.width * EMU_PER_CM;
+const PHOTO_MAX_HEIGHT = PHOTO_MAX_CM.height * EMU_PER_CM;
 
 /** Colours of the model report: blue for headings and for the text to be filled in. */
 const BLUE = '4472C4';
 const BLACK = '000000';
+
+/** A wide plan gets a page turned sideways, so it can be shown larger. */
+export function isSideways(picture: WordPicture): boolean {
+  return picture.width > picture.height * 1.15;
+}
+
+/** The size of a label box in centimetres: wider for longer text such as "1.5-1.7". */
+export function labelBoxSizeCm(text: string): { width: number; height: number } {
+  return { width: Math.max(1.0, 0.3 + 0.2 * text.length), height: 0.5 };
+}
+
+/**
+ * Makes the function that decides each label box's colours: every label
+ * prefix gets its own set, in the order the prefixes first appear.
+ */
+export function createColourPicker(): (group: string) => (typeof BOX_COLOURS)[number] {
+  const colourOfGroup = new Map<string, (typeof BOX_COLOURS)[number]>();
+  return (group) => {
+    if (!colourOfGroup.has(group)) {
+      colourOfGroup.set(group, BOX_COLOURS[colourOfGroup.size % BOX_COLOURS.length]!);
+    }
+    return colourOfGroup.get(group)!;
+  };
+}
 
 /** Label box colours, one set per label prefix (they repeat if there are more prefixes). */
 const BOX_COLOURS = [
@@ -112,20 +142,13 @@ export function wordReportFiles(
   const drawingId = () => nextDrawingId++;
 
   // Which colour each label prefix gets, in order of first appearance.
-  const colourOfGroup = new Map<string, (typeof BOX_COLOURS)[number]>();
-  const colourFor = (group: string) => {
-    if (!colourOfGroup.has(group)) {
-      colourOfGroup.set(group, BOX_COLOURS[colourOfGroup.size % BOX_COLOURS.length]!);
-    }
-    return colourOfGroup.get(group)!;
-  };
+  const colourFor = createColourPicker();
 
   const body: string[] = [];
 
   // ---- Part 1: the plans, one page each ----
   plans.forEach((plan, index) => {
-    // A wide plan gets a page turned sideways, so it can be shown larger.
-    const sideways = plan.picture.width > plan.picture.height * 1.15;
+    const sideways = isSideways(plan.picture);
     const pageWidth = sideways ? PAGE.long : PAGE.short;
     const pageHeight = sideways ? PAGE.short : PAGE.long;
     const roomWidth = (pageWidth - MARGIN.left - MARGIN.right) * EMU_PER_TWIP;
@@ -143,8 +166,9 @@ export function wordReportFiles(
     // The label boxes float over the picture. Each is placed so that its
     // middle sits on the photo's spot.
     const boxes = plan.boxes.map((box) => {
-      const boxWidth = Math.round(Math.max(1.0, 0.3 + 0.2 * box.text.length) * EMU_PER_CM);
-      const boxHeight = Math.round(0.5 * EMU_PER_CM);
+      const size = labelBoxSizeCm(box.text);
+      const boxWidth = Math.round(size.width * EMU_PER_CM);
+      const boxHeight = Math.round(size.height * EMU_PER_CM);
       return labelBox({
         id: drawingId(),
         text: box.text,
@@ -341,8 +365,8 @@ function photoTable(
   drawingId: () => number,
 ): string {
   // Four columns: name and value for the left photo, name and value for the right one.
-  const nameWidth = 1814; // 3.2 cm
-  const valueWidth = 2699; // 4.76 cm
+  const nameWidth = TABLE_COLUMNS.name; // 3.2 cm
+  const valueWidth = TABLE_COLUMNS.value; // 4.76 cm
   const border = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`;
 
   /** One cell. "span" = how many of the four columns it covers. */

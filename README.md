@@ -77,6 +77,8 @@ Photos can be numbered the way inspection reports number them: **prefix.number**
 - **PDF report**: each plan with its pins, then photo pages. Ready to send as it is.
 - **Word report (.docx)**: laid out like an inspection report, for finishing in Microsoft Word. First each plan with a coloured label box at every photo position (the boxes can be dragged in Word to tidy overlaps), then the photographs two to a row, each with "Photograph 1.5", its description (the pin's note), "Observation" and "Nature of defect:". The last two are left as "-" to fill in.
 
+When a report is ready, **Preview** shows its pages on screen before anything is shared; **Zoom in** enlarges them for reading. A PDF report is shown exactly as it will print. A Word report is shown as a close likeness, because only Word itself decides where its pages break.
+
 ## Backups
 
 Everything is stored only on the phone, so a backup is the only copy anywhere else.
@@ -113,6 +115,8 @@ No accounts, no servers, no analytics, no tracking. The built app also carries a
 | `src/report/buildWordReport.ts` | Builds the Word report: gathers the plans and photos and packs the .docx |
 | `src/report/wordXml.ts` | Writes the inner texts of the Word file (paragraphs, tables, label boxes) |
 | `src/report/planPicture.ts` | Turns a plan into a picture, for the reports |
+| `src/report/wordPreview.ts` | Lays the Word report out on screen for the preview, by the same rules as the real file |
+| `src/screens/reportPreview.ts` | The report preview screen: pages, scrolling and zoom |
 | `src/util/labels.ts` | Photo labels such as "1.5": making, reading and shortening them |
 | `src/backup/backup.ts` | Packs a project into a backup zip file, and restores one |
 | `src/util/share.ts` | Opens the iPhone share sheet for a finished file (or downloads it on a laptop) |

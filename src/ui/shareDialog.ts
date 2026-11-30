@@ -22,10 +22,32 @@ export async function offerFile(options: {
   file: File;
   /** What to call the file on the button: "Share report", "Save backup"... */
   noun: string;
+  /** If given, a "Preview" button is shown; this is what it does. */
+  preview?: () => Promise<void>;
 }): Promise<boolean> {
   const shared = await openDialog<boolean>((close) => [
     el('h2', { class: 'dialog-title' }, options.title),
     el('p', { class: 'dialog-message' }, options.details),
+    // Look before you share: opens the file's pages on screen. (The "..."
+    // adds the button to the dialog only when a preview was provided.)
+    ...(options.preview
+      ? [
+          el(
+            'button',
+            {
+              class: 'btn btn-wide btn-plain',
+              onclick: async () => {
+                try {
+                  await options.preview?.();
+                } catch (error) {
+                  void showMessage('Could not show the preview', describeError(error));
+                }
+              },
+            },
+            'Preview',
+          ),
+        ]
+      : []),
     el(
       'div',
       { class: 'dialog-buttons' },

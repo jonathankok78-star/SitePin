@@ -30,6 +30,9 @@ export interface WordReport {
   file: File;
   planCount: number;
   photoCount: number;
+  /** What the report contains, kept so that it can be previewed on screen. */
+  plans: WordPlan[];
+  groups: WordPhotoGroup[];
 }
 
 /**
@@ -107,6 +110,8 @@ export async function buildWordReport(
     }),
     planCount: plans.length,
     photoCount,
+    plans,
+    groups,
   };
 }
 
